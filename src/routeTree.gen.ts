@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AuthenticatedAlterarPinRouteImport } from './routes/_authenticated/alterar-pin'
 import { Route as AuthenticatedCozinhaRouteImport } from './routes/_authenticated/cozinha'
+import { Route as AuthenticatedGestaoRouteRouteImport } from './routes/_authenticated/gestao/route'
 import { Route as AuthenticatedInicioRouteImport } from './routes/_authenticated/inicio'
 import { Route as AuthenticatedLimpezaRouteImport } from './routes/_authenticated/limpeza'
 import { Route as AuthenticatedSaidaRouteImport } from './routes/_authenticated/saida'
@@ -42,6 +43,12 @@ const AuthenticatedCozinhaRoute = AuthenticatedCozinhaRouteImport.update({
   path: '/cozinha',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedGestaoRouteRoute =
+  AuthenticatedGestaoRouteRouteImport.update({
+    id: '/gestao',
+    path: '/gestao',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedInicioRoute = AuthenticatedInicioRouteImport.update({
   id: '/inicio',
   path: '/inicio',
@@ -61,6 +68,7 @@ const AuthenticatedSaidaRoute = AuthenticatedSaidaRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/gestao': typeof AuthenticatedGestaoRouteRoute
   '/alterar-pin': typeof AuthenticatedAlterarPinRoute
   '/cozinha': typeof AuthenticatedCozinhaRoute
   '/inicio': typeof AuthenticatedInicioRoute
@@ -70,6 +78,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/gestao': typeof AuthenticatedGestaoRouteRoute
   '/alterar-pin': typeof AuthenticatedAlterarPinRoute
   '/cozinha': typeof AuthenticatedCozinhaRoute
   '/inicio': typeof AuthenticatedInicioRoute
@@ -81,6 +90,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/login': typeof LoginRoute
+  '/_authenticated/gestao': typeof AuthenticatedGestaoRouteRoute
   '/_authenticated/alterar-pin': typeof AuthenticatedAlterarPinRoute
   '/_authenticated/cozinha': typeof AuthenticatedCozinhaRoute
   '/_authenticated/inicio': typeof AuthenticatedInicioRoute
@@ -92,6 +102,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/login'
+    | '/gestao'
     | '/alterar-pin'
     | '/cozinha'
     | '/inicio'
@@ -101,6 +112,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/login'
+    | '/gestao'
     | '/alterar-pin'
     | '/cozinha'
     | '/inicio'
@@ -111,6 +123,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/login'
+    | '/_authenticated/gestao'
     | '/_authenticated/alterar-pin'
     | '/_authenticated/cozinha'
     | '/_authenticated/inicio'
@@ -161,6 +174,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCozinhaRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/gestao': {
+      id: '/_authenticated/gestao'
+      path: '/gestao'
+      fullPath: '/gestao'
+      preLoaderRoute: typeof AuthenticatedGestaoRouteRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/inicio': {
       id: '/_authenticated/inicio'
       path: '/inicio'
@@ -186,6 +206,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedGestaoRouteRoute: typeof AuthenticatedGestaoRouteRoute
   AuthenticatedAlterarPinRoute: typeof AuthenticatedAlterarPinRoute
   AuthenticatedCozinhaRoute: typeof AuthenticatedCozinhaRoute
   AuthenticatedInicioRoute: typeof AuthenticatedInicioRoute
@@ -194,6 +215,7 @@ interface AuthenticatedRouteRouteChildren {
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedGestaoRouteRoute: AuthenticatedGestaoRouteRoute,
   AuthenticatedAlterarPinRoute: AuthenticatedAlterarPinRoute,
   AuthenticatedCozinhaRoute: AuthenticatedCozinhaRoute,
   AuthenticatedInicioRoute: AuthenticatedInicioRoute,
