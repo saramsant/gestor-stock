@@ -10,33 +10,181 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as AuthenticatedAlterarPinRouteImport } from './routes/_authenticated/alterar-pin'
+import { Route as AuthenticatedCozinhaRouteImport } from './routes/_authenticated/cozinha'
+import { Route as AuthenticatedGestaoRouteRouteImport } from './routes/_authenticated/gestao/route'
+import { Route as AuthenticatedInicioRouteImport } from './routes/_authenticated/inicio'
+import { Route as AuthenticatedLimpezaRouteImport } from './routes/_authenticated/limpeza'
+import { Route as AuthenticatedSaidaRouteImport } from './routes/_authenticated/saida'
+import { Route as AuthenticatedGestaoIndexRouteImport } from './routes/_authenticated/gestao/index'
+import { Route as AuthenticatedGestaoEntradaRouteImport } from './routes/_authenticated/gestao/entrada'
+import { Route as AuthenticatedGestaoMovimentosRouteImport } from './routes/_authenticated/gestao/movimentos'
+import { Route as AuthenticatedGestaoProdutosRouteImport } from './routes/_authenticated/gestao/produtos'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
+  id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedAlterarPinRoute = AuthenticatedAlterarPinRouteImport.update({
+  id: '/alterar-pin',
+  path: '/alterar-pin',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedCozinhaRoute = AuthenticatedCozinhaRouteImport.update({
+  id: '/cozinha',
+  path: '/cozinha',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedGestaoRouteRoute =
+  AuthenticatedGestaoRouteRouteImport.update({
+    id: '/gestao',
+    path: '/gestao',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedInicioRoute = AuthenticatedInicioRouteImport.update({
+  id: '/inicio',
+  path: '/inicio',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedLimpezaRoute = AuthenticatedLimpezaRouteImport.update({
+  id: '/limpeza',
+  path: '/limpeza',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedSaidaRoute = AuthenticatedSaidaRouteImport.update({
+  id: '/saida',
+  path: '/saida',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedGestaoIndexRoute =
+  AuthenticatedGestaoIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
+const AuthenticatedGestaoEntradaRoute =
+  AuthenticatedGestaoEntradaRouteImport.update({
+    id: '/entrada',
+    path: '/entrada',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
+const AuthenticatedGestaoMovimentosRoute =
+  AuthenticatedGestaoMovimentosRouteImport.update({
+    id: '/movimentos',
+    path: '/movimentos',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
+const AuthenticatedGestaoProdutosRoute =
+  AuthenticatedGestaoProdutosRouteImport.update({
+    id: '/produtos',
+    path: '/produtos',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
+  '/gestao': typeof AuthenticatedGestaoRouteRouteWithChildren
+  '/alterar-pin': typeof AuthenticatedAlterarPinRoute
+  '/cozinha': typeof AuthenticatedCozinhaRoute
+  '/inicio': typeof AuthenticatedInicioRoute
+  '/limpeza': typeof AuthenticatedLimpezaRoute
+  '/saida': typeof AuthenticatedSaidaRoute
+  '/gestao/entrada': typeof AuthenticatedGestaoEntradaRoute
+  '/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
+  '/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
+  '/gestao/': typeof AuthenticatedGestaoIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
+  '/alterar-pin': typeof AuthenticatedAlterarPinRoute
+  '/cozinha': typeof AuthenticatedCozinhaRoute
+  '/inicio': typeof AuthenticatedInicioRoute
+  '/limpeza': typeof AuthenticatedLimpezaRoute
+  '/saida': typeof AuthenticatedSaidaRoute
+  '/gestao/entrada': typeof AuthenticatedGestaoEntradaRoute
+  '/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
+  '/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
+  '/gestao': typeof AuthenticatedGestaoIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/login': typeof LoginRoute
+  '/_authenticated/gestao': typeof AuthenticatedGestaoRouteRouteWithChildren
+  '/_authenticated/alterar-pin': typeof AuthenticatedAlterarPinRoute
+  '/_authenticated/cozinha': typeof AuthenticatedCozinhaRoute
+  '/_authenticated/inicio': typeof AuthenticatedInicioRoute
+  '/_authenticated/limpeza': typeof AuthenticatedLimpezaRoute
+  '/_authenticated/saida': typeof AuthenticatedSaidaRoute
+  '/_authenticated/gestao/entrada': typeof AuthenticatedGestaoEntradaRoute
+  '/_authenticated/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
+  '/_authenticated/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
+  '/_authenticated/gestao/': typeof AuthenticatedGestaoIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/login'
+    | '/gestao'
+    | '/alterar-pin'
+    | '/cozinha'
+    | '/inicio'
+    | '/limpeza'
+    | '/saida'
+    | '/gestao/entrada'
+    | '/gestao/movimentos'
+    | '/gestao/produtos'
+    | '/gestao/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/login'
+    | '/alterar-pin'
+    | '/cozinha'
+    | '/inicio'
+    | '/limpeza'
+    | '/saida'
+    | '/gestao/entrada'
+    | '/gestao/movimentos'
+    | '/gestao/produtos'
+    | '/gestao'
+  id:
+    | '__root__'
+    | '/'
+    | '/_authenticated'
+    | '/login'
+    | '/_authenticated/gestao'
+    | '/_authenticated/alterar-pin'
+    | '/_authenticated/cozinha'
+    | '/_authenticated/inicio'
+    | '/_authenticated/limpeza'
+    | '/_authenticated/saida'
+    | '/_authenticated/gestao/entrada'
+    | '/_authenticated/gestao/movimentos'
+    | '/_authenticated/gestao/produtos'
+    | '/_authenticated/gestao/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  LoginRoute: typeof LoginRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +196,138 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated': {
+      id: '/_authenticated'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthenticatedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/alterar-pin': {
+      id: '/_authenticated/alterar-pin'
+      path: '/alterar-pin'
+      fullPath: '/alterar-pin'
+      preLoaderRoute: typeof AuthenticatedAlterarPinRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/cozinha': {
+      id: '/_authenticated/cozinha'
+      path: '/cozinha'
+      fullPath: '/cozinha'
+      preLoaderRoute: typeof AuthenticatedCozinhaRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/gestao': {
+      id: '/_authenticated/gestao'
+      path: '/gestao'
+      fullPath: '/gestao'
+      preLoaderRoute: typeof AuthenticatedGestaoRouteRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/inicio': {
+      id: '/_authenticated/inicio'
+      path: '/inicio'
+      fullPath: '/inicio'
+      preLoaderRoute: typeof AuthenticatedInicioRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/limpeza': {
+      id: '/_authenticated/limpeza'
+      path: '/limpeza'
+      fullPath: '/limpeza'
+      preLoaderRoute: typeof AuthenticatedLimpezaRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/saida': {
+      id: '/_authenticated/saida'
+      path: '/saida'
+      fullPath: '/saida'
+      preLoaderRoute: typeof AuthenticatedSaidaRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/gestao/': {
+      id: '/_authenticated/gestao/'
+      path: '/'
+      fullPath: '/gestao/'
+      preLoaderRoute: typeof AuthenticatedGestaoIndexRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
+    '/_authenticated/gestao/entrada': {
+      id: '/_authenticated/gestao/entrada'
+      path: '/entrada'
+      fullPath: '/gestao/entrada'
+      preLoaderRoute: typeof AuthenticatedGestaoEntradaRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
+    '/_authenticated/gestao/movimentos': {
+      id: '/_authenticated/gestao/movimentos'
+      path: '/movimentos'
+      fullPath: '/gestao/movimentos'
+      preLoaderRoute: typeof AuthenticatedGestaoMovimentosRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
+    '/_authenticated/gestao/produtos': {
+      id: '/_authenticated/gestao/produtos'
+      path: '/produtos'
+      fullPath: '/gestao/produtos'
+      preLoaderRoute: typeof AuthenticatedGestaoProdutosRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
   }
 }
 
+interface AuthenticatedGestaoRouteRouteChildren {
+  AuthenticatedGestaoEntradaRoute: typeof AuthenticatedGestaoEntradaRoute
+  AuthenticatedGestaoMovimentosRoute: typeof AuthenticatedGestaoMovimentosRoute
+  AuthenticatedGestaoProdutosRoute: typeof AuthenticatedGestaoProdutosRoute
+  AuthenticatedGestaoIndexRoute: typeof AuthenticatedGestaoIndexRoute
+}
+
+const AuthenticatedGestaoRouteRouteChildren: AuthenticatedGestaoRouteRouteChildren =
+  {
+    AuthenticatedGestaoEntradaRoute: AuthenticatedGestaoEntradaRoute,
+    AuthenticatedGestaoMovimentosRoute: AuthenticatedGestaoMovimentosRoute,
+    AuthenticatedGestaoProdutosRoute: AuthenticatedGestaoProdutosRoute,
+    AuthenticatedGestaoIndexRoute: AuthenticatedGestaoIndexRoute,
+  }
+
+const AuthenticatedGestaoRouteRouteWithChildren =
+  AuthenticatedGestaoRouteRoute._addFileChildren(
+    AuthenticatedGestaoRouteRouteChildren,
+  )
+
+interface AuthenticatedRouteRouteChildren {
+  AuthenticatedGestaoRouteRoute: typeof AuthenticatedGestaoRouteRouteWithChildren
+  AuthenticatedAlterarPinRoute: typeof AuthenticatedAlterarPinRoute
+  AuthenticatedCozinhaRoute: typeof AuthenticatedCozinhaRoute
+  AuthenticatedInicioRoute: typeof AuthenticatedInicioRoute
+  AuthenticatedLimpezaRoute: typeof AuthenticatedLimpezaRoute
+  AuthenticatedSaidaRoute: typeof AuthenticatedSaidaRoute
+}
+
+const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedGestaoRouteRoute: AuthenticatedGestaoRouteRouteWithChildren,
+  AuthenticatedAlterarPinRoute: AuthenticatedAlterarPinRoute,
+  AuthenticatedCozinhaRoute: AuthenticatedCozinhaRoute,
+  AuthenticatedInicioRoute: AuthenticatedInicioRoute,
+  AuthenticatedLimpezaRoute: AuthenticatedLimpezaRoute,
+  AuthenticatedSaidaRoute: AuthenticatedSaidaRoute,
+}
+
+const AuthenticatedRouteRouteWithChildren =
+  AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  LoginRoute: LoginRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
