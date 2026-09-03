@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AuthenticatedAlterarPinRouteImport } from './routes/_authenticated/alterar-pin'
 import { Route as AuthenticatedInicioRouteImport } from './routes/_authenticated/inicio'
+import { Route as AuthenticatedSaidaRouteImport } from './routes/_authenticated/saida'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -39,18 +40,25 @@ const AuthenticatedInicioRoute = AuthenticatedInicioRouteImport.update({
   path: '/inicio',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedSaidaRoute = AuthenticatedSaidaRouteImport.update({
+  id: '/saida',
+  path: '/saida',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/alterar-pin': typeof AuthenticatedAlterarPinRoute
   '/inicio': typeof AuthenticatedInicioRoute
+  '/saida': typeof AuthenticatedSaidaRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/alterar-pin': typeof AuthenticatedAlterarPinRoute
   '/inicio': typeof AuthenticatedInicioRoute
+  '/saida': typeof AuthenticatedSaidaRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -59,12 +67,13 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/_authenticated/alterar-pin': typeof AuthenticatedAlterarPinRoute
   '/_authenticated/inicio': typeof AuthenticatedInicioRoute
+  '/_authenticated/saida': typeof AuthenticatedSaidaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/alterar-pin' | '/inicio'
+  fullPaths: '/' | '/login' | '/alterar-pin' | '/inicio' | '/saida'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/alterar-pin' | '/inicio'
+  to: '/' | '/login' | '/alterar-pin' | '/inicio' | '/saida'
   id:
     | '__root__'
     | '/'
@@ -72,6 +81,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/_authenticated/alterar-pin'
     | '/_authenticated/inicio'
+    | '/_authenticated/saida'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -117,17 +127,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedInicioRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/saida': {
+      id: '/_authenticated/saida'
+      path: '/saida'
+      fullPath: '/saida'
+      preLoaderRoute: typeof AuthenticatedSaidaRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
   }
 }
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAlterarPinRoute: typeof AuthenticatedAlterarPinRoute
   AuthenticatedInicioRoute: typeof AuthenticatedInicioRoute
+  AuthenticatedSaidaRoute: typeof AuthenticatedSaidaRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAlterarPinRoute: AuthenticatedAlterarPinRoute,
   AuthenticatedInicioRoute: AuthenticatedInicioRoute,
+  AuthenticatedSaidaRoute: AuthenticatedSaidaRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
