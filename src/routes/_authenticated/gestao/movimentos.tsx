@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,10 @@ export const Route = createFileRoute("/_authenticated/gestao/movimentos")({
   component: MovementsPage,
 });
 
+const authRoute = getRouteApi("/_authenticated");
+
 function MovementsPage() {
+  const { me } = authRoute.useRouteContext();
   const [f, setF] = useState<{ warehouseId: string; productId: string; staffId: string; residentId: string; type: string; from: string; to: string }>({
     warehouseId: "",
     productId: "",
@@ -30,7 +33,7 @@ function MovementsPage() {
     ...(f.productId ? { productId: f.productId } : {}),
     ...(f.staffId ? { staffId: f.staffId } : {}),
     ...(f.residentId ? { residentId: f.residentId } : {}),
-    ...(f.type ? { type: f.type as MovementFilters["type"] } : {}),
+    ...(f.type ? { type: f.type as NonNullable<MovementFilters["type"]> } : {}),
     ...(f.from ? { from: new Date(f.from).toISOString() } : {}),
     ...(f.to ? { to: new Date(f.to + "T23:59:59").toISOString() } : {}),
     limit: 500,
@@ -46,7 +49,7 @@ function MovementsPage() {
     const rows = movements.data ?? [];
     if (f.residentId || rows.some((m) => m.resident_id)) {
       await supabase.from("access_logs").insert({
-        staff_id: (await supabase.from("staff").select("id").limit(1).maybeSingle()).data?.id ?? null,
+        staff_id: me.staff.id,
         action: "export_movements_with_residents",
         details: filters as never,
       });
