@@ -40,10 +40,10 @@ export function AppShell({
 }: {
   me: Me;
   title: string;
-  backTo?: "/inicio" | "/gestao";
-  tone?: "alimentar" | "higiene" | "limpeza";
+  backTo?: "/inicio" | "/gestao" | undefined;
+  tone?: "alimentar" | "higiene" | "limpeza" | undefined;
   children: ReactNode;
-  wide?: boolean;
+  wide?: boolean | undefined;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
