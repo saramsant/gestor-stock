@@ -11,6 +11,8 @@ export type Zone = Database["public"]["Tables"]["zones"]["Row"];
 export type Supplier = Database["public"]["Tables"]["suppliers"]["Row"];
 export type Staff = Database["public"]["Tables"]["staff"]["Row"];
 export type Movement = Database["public"]["Tables"]["stock_movements"]["Row"];
+export type Invoice = Database["public"]["Tables"]["invoices"]["Row"];
+export type InvoiceItem = Database["public"]["Tables"]["invoice_items"]["Row"];
 
 export type ProductWithStock = Product & {
   stock: number;
@@ -185,3 +187,57 @@ export const recentMyMovementsQuery = queryOptions({
     return (data ?? []) as unknown as MovementRow[];
   },
 });
+
+export type InvoiceWithSupplier = Invoice & {
+  supplier: { name: string } | null;
+  created_by: { name: string } | null;
+  item_count: number;
+};
+
+export const invoicesQuery = queryOptions({
+  queryKey: ["invoices"],
+  queryFn: async (): Promise<InvoiceWithSupplier[]> => {
+    const { data, error } = await supabase
+      .from("invoices")
+      .select(
+        "*, supplier:suppliers(name), created_by:staff(name), invoice_items(count)",
+      )
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map((inv: any) => ({
+      ...inv,
+      supplier: inv.supplier ?? null,
+      created_by: inv.created_by ?? null,
+      item_count: inv.invoice_items?.[0]?.count ?? 0,
+    })) as InvoiceWithSupplier[];
+  },
+});
+
+export type InvoiceItemWithProduct = InvoiceItem & {
+  product: { name: string; purchase_unit: string; stock_unit: string; purchase_to_stock: number } | null;
+};
+
+export const invoiceDetailQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["invoices", id],
+    queryFn: async () => {
+      const { data: invoice, error } = await supabase
+        .from("invoices")
+        .select("*, supplier:suppliers(*), created_by:staff(name)")
+        .eq("id", id)
+        .single();
+      if (error) throw error;
+
+      const { data: items, error: itemsError } = await supabase
+        .from("invoice_items")
+        .select("*, product:products(id, name, purchase_unit, stock_unit, purchase_to_stock)")
+        .eq("invoice_id", id)
+        .order("created_at");
+      if (itemsError) throw itemsError;
+
+      return {
+        invoice: invoice as Invoice & { supplier: Supplier | null; created_by: { name: string } | null },
+        items: (items ?? []) as unknown as InvoiceItemWithProduct[],
+      };
+    },
+  });

@@ -75,6 +75,133 @@ export type Database = {
           },
         ]
       }
+      invoice_items: {
+        Row: {
+          created_at: string
+          description: string
+          expiry_date: string | null
+          id: string
+          invoice_id: string
+          lot: string | null
+          product_id: string | null
+          quantity: number
+          status: string
+          total_price: number | null
+          unit: string
+          unit_price: number | null
+        }
+        Insert: {
+          created_at?: string
+          description: string
+          expiry_date?: string | null
+          id?: string
+          invoice_id: string
+          lot?: string | null
+          product_id?: string | null
+          quantity?: number
+          status?: string
+          total_price?: number | null
+          unit?: string
+          unit_price?: number | null
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          expiry_date?: string | null
+          id?: string
+          invoice_id?: string
+          lot?: string | null
+          product_id?: string | null
+          quantity?: number
+          status?: string
+          total_price?: number | null
+          unit?: string
+          unit_price?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_items_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoice_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "product_stock"
+            referencedColumns: ["product_id"]
+          },
+          {
+            foreignKeyName: "invoice_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      invoices: {
+        Row: {
+          created_at: string
+          created_by_staff_id: string
+          extracted_json: Json | null
+          file_name: string
+          file_path: string | null
+          id: string
+          invoice_date: string | null
+          invoice_number: string | null
+          status: string
+          supplier_id: string | null
+          total_amount: number | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by_staff_id: string
+          extracted_json?: Json | null
+          file_name: string
+          file_path?: string | null
+          id?: string
+          invoice_date?: string | null
+          invoice_number?: string | null
+          status?: string
+          supplier_id?: string | null
+          total_amount?: number | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by_staff_id?: string
+          extracted_json?: Json | null
+          file_name?: string
+          file_path?: string | null
+          id?: string
+          invoice_date?: string | null
+          invoice_number?: string | null
+          status?: string
+          supplier_id?: string | null
+          total_amount?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoices_created_by_staff_id_fkey"
+            columns: ["created_by_staff_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_supplier_id_fkey"
+            columns: ["supplier_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       login_attempts: {
         Row: {
           created_at: string
@@ -235,6 +362,7 @@ export type Database = {
           id: string
           input_quantity: number
           input_unit: string
+          invoice_id: string | null
           note: string | null
           product_id: string
           quantity: number
@@ -252,6 +380,7 @@ export type Database = {
           id?: string
           input_quantity: number
           input_unit: string
+          invoice_id?: string | null
           note?: string | null
           product_id: string
           quantity: number
@@ -269,6 +398,7 @@ export type Database = {
           id?: string
           input_quantity?: number
           input_unit?: string
+          invoice_id?: string | null
           note?: string | null
           product_id?: string
           quantity?: number
@@ -281,6 +411,13 @@ export type Database = {
           zone_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "stock_movements_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "stock_movements_product_id_fkey"
             columns: ["product_id"]

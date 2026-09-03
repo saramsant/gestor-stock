@@ -8,6 +8,7 @@ import {
   History,
   PackagePlus,
   Settings2,
+  FileText,
 } from "lucide-react";
 import { AppShell } from "@/components/app/AppShell";
 import { hasRole } from "@/lib/auth-client";
@@ -25,6 +26,7 @@ const authRoute = getRouteApi("/_authenticated");
 const NAV = [
   { to: "/gestao", label: "Painel", icon: LayoutDashboard, exact: true },
   { to: "/gestao/produtos", label: "Produtos", icon: Package },
+  { to: "/gestao/faturas", label: "Faturas", icon: FileText },
   { to: "/gestao/entrada", label: "Entrada de stock", icon: PackagePlus },
   { to: "/gestao/movimentos", label: "Movimentos", icon: History },
   { to: "/gestao/utentes", label: "Utentes", icon: Users },
