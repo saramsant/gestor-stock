@@ -285,13 +285,19 @@ export const confirmInvoice = createServerFn({ method: "POST" })
       .in("id", productIds);
     const productMap = new Map((products ?? []).map((p) => [p.id, p]));
 
+    const normalize = (s: string) =>
+      s
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+
     const movements: any[] = [];
     for (const item of confirmedItems) {
       if (!item.productId) continue;
       const p = productMap.get(item.productId);
       if (!p) continue;
 
-      const factor = Number(p.purchase_to_stock) || 1;
+      const factor = normalize(item.unit || "") === normalize(p.purchase_unit) ? Number(p.purchase_to_stock) || 1 : 1;
       const qty = item.quantity;
       const stockQty = qty * factor;
       const unitPrice = item.unitPrice ?? (item.totalPrice ? item.totalPrice / qty : null);
