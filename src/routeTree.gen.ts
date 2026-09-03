@@ -19,9 +19,13 @@ import { Route as AuthenticatedInicioRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedLimpezaRouteImport } from './routes/_authenticated/limpeza'
 import { Route as AuthenticatedSaidaRouteImport } from './routes/_authenticated/saida'
 import { Route as AuthenticatedGestaoIndexRouteImport } from './routes/_authenticated/gestao/index'
+import { Route as AuthenticatedGestaoDefinicoesRouteImport } from './routes/_authenticated/gestao/definicoes'
 import { Route as AuthenticatedGestaoEntradaRouteImport } from './routes/_authenticated/gestao/entrada'
+import { Route as AuthenticatedGestaoFornecedoresRouteImport } from './routes/_authenticated/gestao/fornecedores'
+import { Route as AuthenticatedGestaoFuncionariosRouteImport } from './routes/_authenticated/gestao/funcionarios'
 import { Route as AuthenticatedGestaoMovimentosRouteImport } from './routes/_authenticated/gestao/movimentos'
 import { Route as AuthenticatedGestaoProdutosRouteImport } from './routes/_authenticated/gestao/produtos'
+import { Route as AuthenticatedGestaoUtentesRouteImport } from './routes/_authenticated/gestao/utentes'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -74,10 +78,28 @@ const AuthenticatedGestaoIndexRoute =
     path: '/',
     getParentRoute: () => AuthenticatedGestaoRouteRoute,
   } as any)
+const AuthenticatedGestaoDefinicoesRoute =
+  AuthenticatedGestaoDefinicoesRouteImport.update({
+    id: '/definicoes',
+    path: '/definicoes',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
 const AuthenticatedGestaoEntradaRoute =
   AuthenticatedGestaoEntradaRouteImport.update({
     id: '/entrada',
     path: '/entrada',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
+const AuthenticatedGestaoFornecedoresRoute =
+  AuthenticatedGestaoFornecedoresRouteImport.update({
+    id: '/fornecedores',
+    path: '/fornecedores',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
+const AuthenticatedGestaoFuncionariosRoute =
+  AuthenticatedGestaoFuncionariosRouteImport.update({
+    id: '/funcionarios',
+    path: '/funcionarios',
     getParentRoute: () => AuthenticatedGestaoRouteRoute,
   } as any)
 const AuthenticatedGestaoMovimentosRoute =
@@ -92,6 +114,12 @@ const AuthenticatedGestaoProdutosRoute =
     path: '/produtos',
     getParentRoute: () => AuthenticatedGestaoRouteRoute,
   } as any)
+const AuthenticatedGestaoUtentesRoute =
+  AuthenticatedGestaoUtentesRouteImport.update({
+    id: '/utentes',
+    path: '/utentes',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -102,9 +130,13 @@ export interface FileRoutesByFullPath {
   '/inicio': typeof AuthenticatedInicioRoute
   '/limpeza': typeof AuthenticatedLimpezaRoute
   '/saida': typeof AuthenticatedSaidaRoute
+  '/gestao/definicoes': typeof AuthenticatedGestaoDefinicoesRoute
   '/gestao/entrada': typeof AuthenticatedGestaoEntradaRoute
+  '/gestao/fornecedores': typeof AuthenticatedGestaoFornecedoresRoute
+  '/gestao/funcionarios': typeof AuthenticatedGestaoFuncionariosRoute
   '/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
   '/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
+  '/gestao/utentes': typeof AuthenticatedGestaoUtentesRoute
   '/gestao/': typeof AuthenticatedGestaoIndexRoute
 }
 export interface FileRoutesByTo {
@@ -115,9 +147,13 @@ export interface FileRoutesByTo {
   '/inicio': typeof AuthenticatedInicioRoute
   '/limpeza': typeof AuthenticatedLimpezaRoute
   '/saida': typeof AuthenticatedSaidaRoute
+  '/gestao/definicoes': typeof AuthenticatedGestaoDefinicoesRoute
   '/gestao/entrada': typeof AuthenticatedGestaoEntradaRoute
+  '/gestao/fornecedores': typeof AuthenticatedGestaoFornecedoresRoute
+  '/gestao/funcionarios': typeof AuthenticatedGestaoFuncionariosRoute
   '/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
   '/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
+  '/gestao/utentes': typeof AuthenticatedGestaoUtentesRoute
   '/gestao': typeof AuthenticatedGestaoIndexRoute
 }
 export interface FileRoutesById {
@@ -131,9 +167,13 @@ export interface FileRoutesById {
   '/_authenticated/inicio': typeof AuthenticatedInicioRoute
   '/_authenticated/limpeza': typeof AuthenticatedLimpezaRoute
   '/_authenticated/saida': typeof AuthenticatedSaidaRoute
+  '/_authenticated/gestao/definicoes': typeof AuthenticatedGestaoDefinicoesRoute
   '/_authenticated/gestao/entrada': typeof AuthenticatedGestaoEntradaRoute
+  '/_authenticated/gestao/fornecedores': typeof AuthenticatedGestaoFornecedoresRoute
+  '/_authenticated/gestao/funcionarios': typeof AuthenticatedGestaoFuncionariosRoute
   '/_authenticated/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
   '/_authenticated/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
+  '/_authenticated/gestao/utentes': typeof AuthenticatedGestaoUtentesRoute
   '/_authenticated/gestao/': typeof AuthenticatedGestaoIndexRoute
 }
 export interface FileRouteTypes {
@@ -147,9 +187,13 @@ export interface FileRouteTypes {
     | '/inicio'
     | '/limpeza'
     | '/saida'
+    | '/gestao/definicoes'
     | '/gestao/entrada'
+    | '/gestao/fornecedores'
+    | '/gestao/funcionarios'
     | '/gestao/movimentos'
     | '/gestao/produtos'
+    | '/gestao/utentes'
     | '/gestao/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -160,9 +204,13 @@ export interface FileRouteTypes {
     | '/inicio'
     | '/limpeza'
     | '/saida'
+    | '/gestao/definicoes'
     | '/gestao/entrada'
+    | '/gestao/fornecedores'
+    | '/gestao/funcionarios'
     | '/gestao/movimentos'
     | '/gestao/produtos'
+    | '/gestao/utentes'
     | '/gestao'
   id:
     | '__root__'
@@ -175,9 +223,13 @@ export interface FileRouteTypes {
     | '/_authenticated/inicio'
     | '/_authenticated/limpeza'
     | '/_authenticated/saida'
+    | '/_authenticated/gestao/definicoes'
     | '/_authenticated/gestao/entrada'
+    | '/_authenticated/gestao/fornecedores'
+    | '/_authenticated/gestao/funcionarios'
     | '/_authenticated/gestao/movimentos'
     | '/_authenticated/gestao/produtos'
+    | '/_authenticated/gestao/utentes'
     | '/_authenticated/gestao/'
   fileRoutesById: FileRoutesById
 }
@@ -259,11 +311,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedGestaoIndexRouteImport
       parentRoute: typeof AuthenticatedGestaoRouteRoute
     }
+    '/_authenticated/gestao/definicoes': {
+      id: '/_authenticated/gestao/definicoes'
+      path: '/definicoes'
+      fullPath: '/gestao/definicoes'
+      preLoaderRoute: typeof AuthenticatedGestaoDefinicoesRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
     '/_authenticated/gestao/entrada': {
       id: '/_authenticated/gestao/entrada'
       path: '/entrada'
       fullPath: '/gestao/entrada'
       preLoaderRoute: typeof AuthenticatedGestaoEntradaRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
+    '/_authenticated/gestao/fornecedores': {
+      id: '/_authenticated/gestao/fornecedores'
+      path: '/fornecedores'
+      fullPath: '/gestao/fornecedores'
+      preLoaderRoute: typeof AuthenticatedGestaoFornecedoresRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
+    '/_authenticated/gestao/funcionarios': {
+      id: '/_authenticated/gestao/funcionarios'
+      path: '/funcionarios'
+      fullPath: '/gestao/funcionarios'
+      preLoaderRoute: typeof AuthenticatedGestaoFuncionariosRouteImport
       parentRoute: typeof AuthenticatedGestaoRouteRoute
     }
     '/_authenticated/gestao/movimentos': {
@@ -280,21 +353,36 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedGestaoProdutosRouteImport
       parentRoute: typeof AuthenticatedGestaoRouteRoute
     }
+    '/_authenticated/gestao/utentes': {
+      id: '/_authenticated/gestao/utentes'
+      path: '/utentes'
+      fullPath: '/gestao/utentes'
+      preLoaderRoute: typeof AuthenticatedGestaoUtentesRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
   }
 }
 
 interface AuthenticatedGestaoRouteRouteChildren {
+  AuthenticatedGestaoDefinicoesRoute: typeof AuthenticatedGestaoDefinicoesRoute
   AuthenticatedGestaoEntradaRoute: typeof AuthenticatedGestaoEntradaRoute
+  AuthenticatedGestaoFornecedoresRoute: typeof AuthenticatedGestaoFornecedoresRoute
+  AuthenticatedGestaoFuncionariosRoute: typeof AuthenticatedGestaoFuncionariosRoute
   AuthenticatedGestaoMovimentosRoute: typeof AuthenticatedGestaoMovimentosRoute
   AuthenticatedGestaoProdutosRoute: typeof AuthenticatedGestaoProdutosRoute
+  AuthenticatedGestaoUtentesRoute: typeof AuthenticatedGestaoUtentesRoute
   AuthenticatedGestaoIndexRoute: typeof AuthenticatedGestaoIndexRoute
 }
 
 const AuthenticatedGestaoRouteRouteChildren: AuthenticatedGestaoRouteRouteChildren =
   {
+    AuthenticatedGestaoDefinicoesRoute: AuthenticatedGestaoDefinicoesRoute,
     AuthenticatedGestaoEntradaRoute: AuthenticatedGestaoEntradaRoute,
+    AuthenticatedGestaoFornecedoresRoute: AuthenticatedGestaoFornecedoresRoute,
+    AuthenticatedGestaoFuncionariosRoute: AuthenticatedGestaoFuncionariosRoute,
     AuthenticatedGestaoMovimentosRoute: AuthenticatedGestaoMovimentosRoute,
     AuthenticatedGestaoProdutosRoute: AuthenticatedGestaoProdutosRoute,
+    AuthenticatedGestaoUtentesRoute: AuthenticatedGestaoUtentesRoute,
     AuthenticatedGestaoIndexRoute: AuthenticatedGestaoIndexRoute,
   }
 

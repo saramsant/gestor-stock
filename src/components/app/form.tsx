@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -8,15 +8,17 @@ export function Field({
   hint,
   children,
   className,
+  htmlFor,
 }: {
   label: string;
   hint?: string | undefined;
   children: ReactNode;
   className?: string | undefined;
+  htmlFor?: string | undefined;
 }) {
   return (
     <div className={cn("space-y-1.5", className)}>
-      <Label className="text-sm font-semibold">{label}</Label>
+      <Label htmlFor={htmlFor} className="text-sm font-semibold">{label}</Label>
       {children}
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>
@@ -48,9 +50,11 @@ export function TextField({
   step?: string | undefined;
   min?: string | undefined;
 }) {
+  const id = useId();
   return (
-    <Field label={label} hint={hint} className={className}>
+    <Field label={label} hint={hint} className={className} htmlFor={id}>
       <Input
+        id={id}
         type={type}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -82,9 +86,11 @@ export function NativeSelect({
   className?: string | undefined;
   placeholder?: string | undefined;
 }) {
+  const id = useId();
   return (
-    <Field label={label} hint={hint} className={className}>
+    <Field label={label} hint={hint} className={className} htmlFor={id}>
       <select
+        id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className="h-11 w-full rounded-md border border-input bg-background px-3 text-base shadow-sm outline-none focus:ring-1 focus:ring-ring"
