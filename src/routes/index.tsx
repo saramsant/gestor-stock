@@ -1,24 +1,28 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
+import { supabase } from "@/integrations/supabase/client";
+import { meQuery } from "@/lib/queries";
+import { homeFor } from "@/lib/auth-client";
 
-// No head() here: the home route inherits title/description/og/twitter from
-// __root.tsx, and ships no og:image so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
-  component: Index,
+  ssr: false,
+  head: () => ({
+    meta: [
+      { title: "Gestão de Stocks do Lar" },
+      { name: "description", content: "Controlo de stocks, saídas por utente e registos HACCP do lar." },
+      { property: "og:title", content: "Gestão de Stocks do Lar" },
+      { property: "og:description", content: "Controlo de stocks, saídas por utente e registos HACCP do lar." },
+    ],
+  }),
+  beforeLoad: async ({ context }) => {
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) throw redirect({ to: "/login" });
+    const me = await context.queryClient.ensureQueryData(meQuery).catch(() => null);
+    if (!me) {
+      await supabase.auth.signOut();
+      throw redirect({ to: "/login" });
+    }
+    if (me.staff.mustChangePin) throw redirect({ to: "/alterar-pin" });
+    throw redirect({ to: homeFor(me.roles) });
+  },
+  component: () => null,
 });
-
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
-  return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
-  );
-}
