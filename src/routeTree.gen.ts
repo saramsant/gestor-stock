@@ -19,6 +19,7 @@ import { Route as AuthenticatedInicioRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedLimpezaRouteImport } from './routes/_authenticated/limpeza'
 import { Route as AuthenticatedSaidaRouteImport } from './routes/_authenticated/saida'
 import { Route as AuthenticatedGestaoIndexRouteImport } from './routes/_authenticated/gestao/index'
+import { Route as AuthenticatedGestaoProdutosRouteImport } from './routes/_authenticated/gestao/produtos'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -71,6 +72,12 @@ const AuthenticatedGestaoIndexRoute =
     path: '/',
     getParentRoute: () => AuthenticatedGestaoRouteRoute,
   } as any)
+const AuthenticatedGestaoProdutosRoute =
+  AuthenticatedGestaoProdutosRouteImport.update({
+    id: '/produtos',
+    path: '/produtos',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -81,6 +88,7 @@ export interface FileRoutesByFullPath {
   '/inicio': typeof AuthenticatedInicioRoute
   '/limpeza': typeof AuthenticatedLimpezaRoute
   '/saida': typeof AuthenticatedSaidaRoute
+  '/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
   '/gestao/': typeof AuthenticatedGestaoIndexRoute
 }
 export interface FileRoutesByTo {
@@ -91,6 +99,7 @@ export interface FileRoutesByTo {
   '/inicio': typeof AuthenticatedInicioRoute
   '/limpeza': typeof AuthenticatedLimpezaRoute
   '/saida': typeof AuthenticatedSaidaRoute
+  '/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
   '/gestao': typeof AuthenticatedGestaoIndexRoute
 }
 export interface FileRoutesById {
@@ -104,6 +113,7 @@ export interface FileRoutesById {
   '/_authenticated/inicio': typeof AuthenticatedInicioRoute
   '/_authenticated/limpeza': typeof AuthenticatedLimpezaRoute
   '/_authenticated/saida': typeof AuthenticatedSaidaRoute
+  '/_authenticated/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
   '/_authenticated/gestao/': typeof AuthenticatedGestaoIndexRoute
 }
 export interface FileRouteTypes {
@@ -117,6 +127,7 @@ export interface FileRouteTypes {
     | '/inicio'
     | '/limpeza'
     | '/saida'
+    | '/gestao/produtos'
     | '/gestao/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -127,6 +138,7 @@ export interface FileRouteTypes {
     | '/inicio'
     | '/limpeza'
     | '/saida'
+    | '/gestao/produtos'
     | '/gestao'
   id:
     | '__root__'
@@ -139,6 +151,7 @@ export interface FileRouteTypes {
     | '/_authenticated/inicio'
     | '/_authenticated/limpeza'
     | '/_authenticated/saida'
+    | '/_authenticated/gestao/produtos'
     | '/_authenticated/gestao/'
   fileRoutesById: FileRoutesById
 }
@@ -220,15 +233,24 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedGestaoIndexRouteImport
       parentRoute: typeof AuthenticatedGestaoRouteRoute
     }
+    '/_authenticated/gestao/produtos': {
+      id: '/_authenticated/gestao/produtos'
+      path: '/produtos'
+      fullPath: '/gestao/produtos'
+      preLoaderRoute: typeof AuthenticatedGestaoProdutosRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
   }
 }
 
 interface AuthenticatedGestaoRouteRouteChildren {
+  AuthenticatedGestaoProdutosRoute: typeof AuthenticatedGestaoProdutosRoute
   AuthenticatedGestaoIndexRoute: typeof AuthenticatedGestaoIndexRoute
 }
 
 const AuthenticatedGestaoRouteRouteChildren: AuthenticatedGestaoRouteRouteChildren =
   {
+    AuthenticatedGestaoProdutosRoute: AuthenticatedGestaoProdutosRoute,
     AuthenticatedGestaoIndexRoute: AuthenticatedGestaoIndexRoute,
   }
 
