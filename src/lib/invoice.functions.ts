@@ -117,25 +117,28 @@ export const extractInvoice = createServerFn({ method: "POST" })
     const dataUrl = `data:${fileData.type || "image/jpeg"};base64,${b64}`;
 
     const openai = await lovableOpenAIClient();
-    const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
-      messages: [
-        {
-          role: "system",
-          content:
-            "Extrai os dados estruturados desta fatura portuguesa. Responde APENAS em JSON válido, sem markdown, com a seguinte estrutura: { supplier_name: string|null, supplier_nif: string|null, invoice_number: string|null, invoice_date: string|null (formato ISO YYYY-MM-DD), total_amount: number|null, items: [{ description: string, quantity: number, unit: string|null, unit_price: number|null, total_price: number|null, lot: string|null, expiry_date: string|null (YYYY-MM-DD) }] }. Usa null quando não conseguires ler um valor. Para a data, tenta inferir o ano se estiver em formato curto.",
-        },
-        {
-          role: "user",
-          content: [
-            { type: "image_url", image_url: { url: dataUrl, detail: "high" } },
-            { type: "text", text: "Extrai os dados desta fatura." },
-          ],
-        },
-      ],
-      max_tokens: 4000,
-      temperature: 0.1,
-    });
+    const response = await openai.chat.completions.create(
+      {
+        model: "google/gemini-2.5-flash-image",
+        messages: [
+          {
+            role: "system",
+            content:
+              "Extrai os dados estruturados desta fatura portuguesa. Responde APENAS em JSON válido, sem markdown, com a seguinte estrutura: { supplier_name: string|null, supplier_nif: string|null, invoice_number: string|null, invoice_date: string|null (formato ISO YYYY-MM-DD), total_amount: number|null, items: [{ description: string, quantity: number, unit: string|null, unit_price: number|null, total_price: number|null, lot: string|null, expiry_date: string|null (YYYY-MM-DD) }] }. Usa null quando não conseguires ler um valor. Para a data, tenta inferir o ano se estiver em formato curto.",
+          },
+          {
+            role: "user",
+            content: [
+              { type: "image_url", image_url: { url: dataUrl, detail: "high" } },
+              { type: "text", text: "Extrai os dados desta fatura." },
+            ],
+          },
+        ],
+        max_tokens: 4000,
+        temperature: 0.1,
+      },
+      { timeout: 30_000 },
+    );
 
     const raw = response.choices[0]?.message?.content?.trim() ?? "";
     let parsed: z.infer<typeof extractedInvoiceSchema>;
@@ -172,8 +175,9 @@ export const extractInvoice = createServerFn({ method: "POST" })
 
     const safeDate = (d: string | null | undefined): string | null => {
       if (!d) return null;
-      const iso = new Date(d).toISOString().slice(0, 10);
-      return iso === "Invalid Date" ? null : iso;
+      const date = new Date(d);
+      if (isNaN(date.getTime())) return null;
+      return date.toISOString().slice(0, 10);
     };
 
     const invoiceUpdate: Database["public"]["Tables"]["invoices"]["Update"] = {

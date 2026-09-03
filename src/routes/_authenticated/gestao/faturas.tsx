@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   FileText,
@@ -81,6 +81,7 @@ function InvoicesPage() {
       await doExtract({ data: { invoiceId } });
       toast.success("Dados extraídos com sucesso");
       await queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      await queryClient.invalidateQueries({ queryKey: ["suppliers"] });
       setSelectedId(invoiceId);
     } catch (err) {
       console.error(err);
@@ -185,18 +186,26 @@ function InvoiceDetail({
   const invoice = detail.data?.invoice;
   const items = detail.data?.items ?? [];
 
-  const [supplierId, setSupplierId] = useState(invoice?.supplier_id ?? "");
-  const [invoiceNumber, setInvoiceNumber] = useState(invoice?.invoice_number ?? "");
-  const [invoiceDate, setInvoiceDate] = useState(invoice?.invoice_date ?? "");
-  const [totalAmount, setTotalAmount] = useState(invoice?.total_amount?.toString() ?? "");
+  const [supplierId, setSupplierId] = useState("");
+  const [invoiceNumber, setInvoiceNumber] = useState("");
+  const [invoiceDate, setInvoiceDate] = useState("");
+  const [totalAmount, setTotalAmount] = useState("");
 
   // Local editable copy of items
-  const [editedItems, setEditedItems] = useState<InvoiceItemWithProduct[]>(items);
+  const [editedItems, setEditedItems] = useState<InvoiceItemWithProduct[]>([]);
 
-  // Sync when data loads
-  if (items.length > 0 && editedItems.length === 0) {
+  // Sync when invoice detail loads
+  useEffect(() => {
+    if (!invoice) return;
+    setSupplierId(invoice.supplier_id ?? "");
+    setInvoiceNumber(invoice.invoice_number ?? "");
+    setInvoiceDate(invoice.invoice_date ?? "");
+    setTotalAmount(invoice.total_amount?.toString() ?? "");
+  }, [invoice?.id, invoice?.supplier_id, invoice?.invoice_number, invoice?.invoice_date, invoice?.total_amount]);
+
+  useEffect(() => {
     setEditedItems(items);
-  }
+  }, [items.map((i) => i.id).join(",")]);
 
   const isConfirmed = invoice?.status === "confirmada";
   const isCancelled = invoice?.status === "anulada";
@@ -212,6 +221,7 @@ function InvoiceDetail({
       await doExtract({ data: { invoiceId } });
       await queryClient.invalidateQueries({ queryKey: ["invoices", invoiceId] });
       await queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      await queryClient.invalidateQueries({ queryKey: ["suppliers"] });
       setEditedItems([]); // force resync
       toast.success("Extração repetida com sucesso");
     } catch (err) {
