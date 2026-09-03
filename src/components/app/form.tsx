@@ -37,6 +37,7 @@ export function TextField({
   inputMode,
   step,
   min,
+  disabled,
 }: {
   label: string;
   value: string;
@@ -49,6 +50,7 @@ export function TextField({
   inputMode?: "text" | "decimal" | "numeric" | undefined;
   step?: string | undefined;
   min?: string | undefined;
+  disabled?: boolean | undefined;
 }) {
   const id = useId();
   return (
@@ -60,7 +62,8 @@ export function TextField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         required={required}
-        className="h-11"
+        disabled={disabled}
+        className="h-11 disabled:cursor-not-allowed disabled:opacity-60"
         inputMode={inputMode}
         step={step}
         min={min}
@@ -77,6 +80,7 @@ export function NativeSelect({
   hint,
   className,
   placeholder,
+  disabled,
 }: {
   label: string;
   value: string;
@@ -85,6 +89,7 @@ export function NativeSelect({
   hint?: string | undefined;
   className?: string | undefined;
   placeholder?: string | undefined;
+  disabled?: boolean | undefined;
 }) {
   const id = useId();
   return (
@@ -93,7 +98,8 @@ export function NativeSelect({
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-11 w-full rounded-md border border-input bg-background px-3 text-base shadow-sm outline-none focus:ring-1 focus:ring-ring"
+        disabled={disabled}
+        className="h-11 w-full rounded-md border border-input bg-background px-3 text-base shadow-sm outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
       >
         {placeholder ? <option value="">{placeholder}</option> : null}
         {options.map((o) => (
