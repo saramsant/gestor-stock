@@ -15,6 +15,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as AuthenticatedAlterarPinRouteImport } from './routes/_authenticated/alterar-pin'
 import { Route as AuthenticatedCozinhaRouteImport } from './routes/_authenticated/cozinha'
 import { Route as AuthenticatedInicioRouteImport } from './routes/_authenticated/inicio'
+import { Route as AuthenticatedLimpezaRouteImport } from './routes/_authenticated/limpeza'
 import { Route as AuthenticatedSaidaRouteImport } from './routes/_authenticated/saida'
 
 const IndexRoute = IndexRouteImport.update({
@@ -46,6 +47,11 @@ const AuthenticatedInicioRoute = AuthenticatedInicioRouteImport.update({
   path: '/inicio',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedLimpezaRoute = AuthenticatedLimpezaRouteImport.update({
+  id: '/limpeza',
+  path: '/limpeza',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedSaidaRoute = AuthenticatedSaidaRouteImport.update({
   id: '/saida',
   path: '/saida',
@@ -58,6 +64,7 @@ export interface FileRoutesByFullPath {
   '/alterar-pin': typeof AuthenticatedAlterarPinRoute
   '/cozinha': typeof AuthenticatedCozinhaRoute
   '/inicio': typeof AuthenticatedInicioRoute
+  '/limpeza': typeof AuthenticatedLimpezaRoute
   '/saida': typeof AuthenticatedSaidaRoute
 }
 export interface FileRoutesByTo {
@@ -66,6 +73,7 @@ export interface FileRoutesByTo {
   '/alterar-pin': typeof AuthenticatedAlterarPinRoute
   '/cozinha': typeof AuthenticatedCozinhaRoute
   '/inicio': typeof AuthenticatedInicioRoute
+  '/limpeza': typeof AuthenticatedLimpezaRoute
   '/saida': typeof AuthenticatedSaidaRoute
 }
 export interface FileRoutesById {
@@ -76,13 +84,28 @@ export interface FileRoutesById {
   '/_authenticated/alterar-pin': typeof AuthenticatedAlterarPinRoute
   '/_authenticated/cozinha': typeof AuthenticatedCozinhaRoute
   '/_authenticated/inicio': typeof AuthenticatedInicioRoute
+  '/_authenticated/limpeza': typeof AuthenticatedLimpezaRoute
   '/_authenticated/saida': typeof AuthenticatedSaidaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/alterar-pin' | '/cozinha' | '/inicio' | '/saida'
+  fullPaths:
+    | '/'
+    | '/login'
+    | '/alterar-pin'
+    | '/cozinha'
+    | '/inicio'
+    | '/limpeza'
+    | '/saida'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/alterar-pin' | '/cozinha' | '/inicio' | '/saida'
+  to:
+    | '/'
+    | '/login'
+    | '/alterar-pin'
+    | '/cozinha'
+    | '/inicio'
+    | '/limpeza'
+    | '/saida'
   id:
     | '__root__'
     | '/'
@@ -91,6 +114,7 @@ export interface FileRouteTypes {
     | '/_authenticated/alterar-pin'
     | '/_authenticated/cozinha'
     | '/_authenticated/inicio'
+    | '/_authenticated/limpeza'
     | '/_authenticated/saida'
   fileRoutesById: FileRoutesById
 }
@@ -144,6 +168,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedInicioRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/limpeza': {
+      id: '/_authenticated/limpeza'
+      path: '/limpeza'
+      fullPath: '/limpeza'
+      preLoaderRoute: typeof AuthenticatedLimpezaRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/saida': {
       id: '/_authenticated/saida'
       path: '/saida'
@@ -158,6 +189,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAlterarPinRoute: typeof AuthenticatedAlterarPinRoute
   AuthenticatedCozinhaRoute: typeof AuthenticatedCozinhaRoute
   AuthenticatedInicioRoute: typeof AuthenticatedInicioRoute
+  AuthenticatedLimpezaRoute: typeof AuthenticatedLimpezaRoute
   AuthenticatedSaidaRoute: typeof AuthenticatedSaidaRoute
 }
 
@@ -165,6 +197,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAlterarPinRoute: AuthenticatedAlterarPinRoute,
   AuthenticatedCozinhaRoute: AuthenticatedCozinhaRoute,
   AuthenticatedInicioRoute: AuthenticatedInicioRoute,
+  AuthenticatedLimpezaRoute: AuthenticatedLimpezaRoute,
   AuthenticatedSaidaRoute: AuthenticatedSaidaRoute,
 }
 
