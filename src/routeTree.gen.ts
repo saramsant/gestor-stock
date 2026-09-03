@@ -18,6 +18,7 @@ import { Route as AuthenticatedGestaoRouteRouteImport } from './routes/_authenti
 import { Route as AuthenticatedInicioRouteImport } from './routes/_authenticated/inicio'
 import { Route as AuthenticatedLimpezaRouteImport } from './routes/_authenticated/limpeza'
 import { Route as AuthenticatedSaidaRouteImport } from './routes/_authenticated/saida'
+import { Route as AuthenticatedGestaoIndexRouteImport } from './routes/_authenticated/gestao/index'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -64,38 +65,46 @@ const AuthenticatedSaidaRoute = AuthenticatedSaidaRouteImport.update({
   path: '/saida',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedGestaoIndexRoute =
+  AuthenticatedGestaoIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
-  '/gestao': typeof AuthenticatedGestaoRouteRoute
+  '/gestao': typeof AuthenticatedGestaoRouteRouteWithChildren
   '/alterar-pin': typeof AuthenticatedAlterarPinRoute
   '/cozinha': typeof AuthenticatedCozinhaRoute
   '/inicio': typeof AuthenticatedInicioRoute
   '/limpeza': typeof AuthenticatedLimpezaRoute
   '/saida': typeof AuthenticatedSaidaRoute
+  '/gestao/': typeof AuthenticatedGestaoIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
-  '/gestao': typeof AuthenticatedGestaoRouteRoute
   '/alterar-pin': typeof AuthenticatedAlterarPinRoute
   '/cozinha': typeof AuthenticatedCozinhaRoute
   '/inicio': typeof AuthenticatedInicioRoute
   '/limpeza': typeof AuthenticatedLimpezaRoute
   '/saida': typeof AuthenticatedSaidaRoute
+  '/gestao': typeof AuthenticatedGestaoIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/login': typeof LoginRoute
-  '/_authenticated/gestao': typeof AuthenticatedGestaoRouteRoute
+  '/_authenticated/gestao': typeof AuthenticatedGestaoRouteRouteWithChildren
   '/_authenticated/alterar-pin': typeof AuthenticatedAlterarPinRoute
   '/_authenticated/cozinha': typeof AuthenticatedCozinhaRoute
   '/_authenticated/inicio': typeof AuthenticatedInicioRoute
   '/_authenticated/limpeza': typeof AuthenticatedLimpezaRoute
   '/_authenticated/saida': typeof AuthenticatedSaidaRoute
+  '/_authenticated/gestao/': typeof AuthenticatedGestaoIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -108,16 +117,17 @@ export interface FileRouteTypes {
     | '/inicio'
     | '/limpeza'
     | '/saida'
+    | '/gestao/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/login'
-    | '/gestao'
     | '/alterar-pin'
     | '/cozinha'
     | '/inicio'
     | '/limpeza'
     | '/saida'
+    | '/gestao'
   id:
     | '__root__'
     | '/'
@@ -129,6 +139,7 @@ export interface FileRouteTypes {
     | '/_authenticated/inicio'
     | '/_authenticated/limpeza'
     | '/_authenticated/saida'
+    | '/_authenticated/gestao/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -202,11 +213,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSaidaRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/gestao/': {
+      id: '/_authenticated/gestao/'
+      path: '/'
+      fullPath: '/gestao/'
+      preLoaderRoute: typeof AuthenticatedGestaoIndexRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
   }
 }
 
+interface AuthenticatedGestaoRouteRouteChildren {
+  AuthenticatedGestaoIndexRoute: typeof AuthenticatedGestaoIndexRoute
+}
+
+const AuthenticatedGestaoRouteRouteChildren: AuthenticatedGestaoRouteRouteChildren =
+  {
+    AuthenticatedGestaoIndexRoute: AuthenticatedGestaoIndexRoute,
+  }
+
+const AuthenticatedGestaoRouteRouteWithChildren =
+  AuthenticatedGestaoRouteRoute._addFileChildren(
+    AuthenticatedGestaoRouteRouteChildren,
+  )
+
 interface AuthenticatedRouteRouteChildren {
-  AuthenticatedGestaoRouteRoute: typeof AuthenticatedGestaoRouteRoute
+  AuthenticatedGestaoRouteRoute: typeof AuthenticatedGestaoRouteRouteWithChildren
   AuthenticatedAlterarPinRoute: typeof AuthenticatedAlterarPinRoute
   AuthenticatedCozinhaRoute: typeof AuthenticatedCozinhaRoute
   AuthenticatedInicioRoute: typeof AuthenticatedInicioRoute
@@ -215,7 +247,7 @@ interface AuthenticatedRouteRouteChildren {
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
-  AuthenticatedGestaoRouteRoute: AuthenticatedGestaoRouteRoute,
+  AuthenticatedGestaoRouteRoute: AuthenticatedGestaoRouteRouteWithChildren,
   AuthenticatedAlterarPinRoute: AuthenticatedAlterarPinRoute,
   AuthenticatedCozinhaRoute: AuthenticatedCozinhaRoute,
   AuthenticatedInicioRoute: AuthenticatedInicioRoute,
