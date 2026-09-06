@@ -241,6 +241,7 @@ const confirmSchema = z.object({
       status: z.enum(["pendente", "ignorado", "confirmado"]),
     }),
   ),
+  haccp: haccpSchema.nullable().optional(),
 });
 
 export type ConfirmInvoiceInput = z.input<typeof confirmSchema>;
@@ -281,7 +282,7 @@ export const confirmInvoice = createServerFn({ method: "POST" })
     const productIds = confirmedItems.map((it) => it.productId).filter(Boolean) as string[];
     const { data: products } = await supabase
       .from("products")
-      .select("id, warehouse_id, purchase_to_stock, purchase_unit, stock_unit")
+      .select("id, warehouse_id, purchase_to_stock, purchase_unit, stock_unit, refrigerated")
       .in("id", productIds);
     const productMap = new Map((products ?? []).map((p) => [p.id, p]));
 
@@ -290,6 +291,11 @@ export const confirmInvoice = createServerFn({ method: "POST" })
         .toLowerCase()
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "");
+
+    if (data.haccp) {
+      const needsTemp = confirmedItems.some((it) => it.productId && productMap.get(it.productId)?.refrigerated);
+      if (needsTemp && data.haccp.transportTemperature == null) throw new Error("Há produtos refrigerados: indique a temperatura de transporte");
+    }
 
     const movements: any[] = [];
     for (const item of confirmedItems) {
@@ -314,7 +320,9 @@ export const confirmInvoice = createServerFn({ method: "POST" })
         supplier_id: data.supplierId ?? null,
         invoice_id: data.invoiceId,
         unit_price: pricePerStockUnit,
-        note: item.lot ? `Lote: ${item.lot}` : null,
+        lot: item.lot?.trim() || null,
+        expiry_date: item.expiryDate || null,
+        note: null,
       });
 
       if (pricePerStockUnit != null) {
@@ -322,9 +330,31 @@ export const confirmInvoice = createServerFn({ method: "POST" })
       }
     }
 
+    let findings: Finding[] = [];
     if (movements.length > 0) {
-      const { error: movError } = await supabase.from("stock_movements").insert(movements);
+      const { data: inserted, error: movError } = await supabase
+        .from("stock_movements")
+        .insert(movements)
+        .select("id, product_id, lot, expiry_date");
       if (movError) throw movError;
+
+      if (data.haccp) {
+        for (const m of inserted ?? []) {
+          const p = productMap.get(m.product_id);
+          const r = await createReception(supabase, {
+            movementId: m.id,
+            invoiceId: data.invoiceId,
+            productId: m.product_id,
+            supplierId: data.supplierId ?? null,
+            staffId: staff.id,
+            refrigerated: p?.refrigerated ?? false,
+            lot: m.lot,
+            expiryDate: m.expiry_date,
+            haccp: data.haccp,
+          });
+          findings = findings.concat(r.findings);
+        }
+      }
     }
 
     // Update all item statuses
@@ -345,7 +375,7 @@ export const confirmInvoice = createServerFn({ method: "POST" })
         .eq("id", item.itemId);
     }
 
-    return { ok: true as const, movementCount: movements.length };
+    return { ok: true as const, movementCount: movements.length, findings };
   });
 
 const cancelSchema = z.object({
