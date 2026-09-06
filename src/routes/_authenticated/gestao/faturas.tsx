@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, getRouteApi, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -20,11 +20,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { PageHeader, TextField, NativeSelect } from "@/components/app/form";
+import { PageHeader, TextField, NativeSelect, toNum } from "@/components/app/form";
 import { formatMoney } from "@/lib/format";
 import { formatQty } from "@/components/app/exit-ui";
+import { HaccpBlock, emptyHaccp, haccpToInput } from "@/components/app/HaccpBlock";
+import { evaluateHaccp, type Finding } from "@/lib/haccp";
 import { invoicesQuery, invoiceDetailQuery, productsQuery, suppliersQuery, type InvoiceItemWithProduct, type ProductWithStock, type Supplier } from "@/lib/queries";
 import { uploadInvoice, extractInvoice, confirmInvoice, cancelInvoice } from "@/lib/invoice.functions";
+
+const authRoute = getRouteApi("/_authenticated");
 
 export const Route = createFileRoute("/_authenticated/gestao/faturas")({
   head: () => ({ meta: [{ title: "Faturas — Gestão de Stocks" }] }),
@@ -174,6 +178,7 @@ function InvoiceDetail({
   suppliers: Supplier[];
 }) {
   const queryClient = useQueryClient();
+  const { me } = authRoute.useRouteContext();
   const detail = useQuery(invoiceDetailQuery(invoiceId));
   const doExtract = useServerFn(extractInvoice);
   const doConfirm = useServerFn(confirmInvoice);
@@ -211,6 +216,27 @@ function InvoiceDetail({
   const isCancelled = invoice?.status === "anulada";
   const readonly = isConfirmed || isCancelled;
 
+  // HACCP
+  const [haccp, setHaccp] = useState(emptyHaccp);
+  const confirmedWithProduct = editedItems.filter((it) => it.status === "confirmado" && it.product_id);
+  const anyRefrigerated = confirmedWithProduct.some((it) => products.find((p) => p.id === it.product_id)?.refrigerated);
+  const findings = useMemo(() => {
+    const temp = haccp.temperature.trim() ? toNum(haccp.temperature) : null;
+    const seen = new Set<string>();
+    const out: Finding[] = [];
+    for (const it of confirmedWithProduct) {
+      const p = products.find((x) => x.id === it.product_id);
+      for (const f of evaluateHaccp({ refrigerated: !!p?.refrigerated, transportTemperature: temp, packagingStatus: haccp.packaging, expiryDate: it.expiry_date ?? null })) {
+        const key = f.type + f.description;
+        if (!seen.has(key)) {
+          seen.add(key);
+          out.push(f);
+        }
+      }
+    }
+    return out;
+  }, [confirmedWithProduct.map((i) => `${i.id}:${i.product_id}:${i.expiry_date}`).join(","), haccp.temperature, haccp.packaging, products]);
+
   const updateItem = (id: string, patch: Partial<InvoiceItemWithProduct>) => {
     setEditedItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
   };
@@ -235,7 +261,7 @@ function InvoiceDetail({
   const handleConfirm = async () => {
     setConfirming(true);
     try {
-      await doConfirm({
+      const res = await doConfirm({
         data: {
           invoiceId,
           supplierId: supplierId || null,
@@ -254,9 +280,12 @@ function InvoiceDetail({
             expiryDate: it.expiry_date ?? null,
             status: it.status as "pendente" | "ignorado" | "confirmado",
           })),
+          haccp: confirmedWithProduct.length > 0 ? haccpToInput(haccp, me.staff.name) : null,
         },
       });
       toast.success("Fatura confirmada e entradas de stock registadas");
+      if (res.findings.length > 0) toast.warning(`${res.findings.length} não conformidade(s) registada(s) em HACCP`);
+      await queryClient.invalidateQueries({ queryKey: ["haccp"] });
       await queryClient.invalidateQueries({ queryKey: ["invoices", invoiceId] });
       await queryClient.invalidateQueries({ queryKey: ["invoices"] });
       await queryClient.invalidateQueries({ queryKey: ["products"] });
@@ -426,9 +455,16 @@ function InvoiceDetail({
           </table>
         </div>
 
+        {!readonly && confirmedWithProduct.length > 0 && (
+          <div className="mt-4">
+            <HaccpBlock state={haccp} onChange={setHaccp} refrigerated={anyRefrigerated} findings={findings} signerName={me.staff.name} />
+          </div>
+        )}
+
         <div className="mt-4 flex flex-wrap gap-3">
           {!readonly && (
             <>
+
               <Button type="button" variant="outline" className="h-12 gap-2" onClick={handleExtract} disabled={extracting}>
                 {extracting ? <Loader2 className="size-5 animate-spin" /> : <RefreshCw className="size-5" />}
                 Reextrair
@@ -437,7 +473,7 @@ function InvoiceDetail({
                 type="button"
                 className="h-12 gap-2"
                 onClick={handleConfirm}
-                disabled={confirming || editedItems.every((it) => it.status !== "confirmado")}
+                disabled={confirming || editedItems.every((it) => it.status !== "confirmado") || (confirmedWithProduct.length > 0 && (!haccp.signed || (anyRefrigerated && !haccp.temperature.trim())))}
               >
                 {confirming ? <Loader2 className="size-5 animate-spin" /> : <Check className="size-5" />}
                 Confirmar entradas

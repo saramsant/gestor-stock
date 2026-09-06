@@ -241,3 +241,55 @@ export const invoiceDetailQuery = (id: string) =>
       };
     },
   });
+
+export type Reception = Database["public"]["Tables"]["haccp_receptions"]["Row"];
+export type NonConformity = Database["public"]["Tables"]["haccp_non_conformities"]["Row"];
+
+export type ReceptionRow = Reception & {
+  product: { name: string; refrigerated: boolean } | null;
+  supplier: { name: string } | null;
+  staff: { name: string } | null;
+  movement: { input_quantity: number; input_unit: string } | null;
+  non_conformities: Pick<NonConformity, "id" | "type" | "description" | "resolved_at">[];
+};
+
+export const receptionsQuery = (limit = 200) =>
+  queryOptions({
+    queryKey: ["haccp", "receptions", limit],
+    queryFn: async (): Promise<ReceptionRow[]> => {
+      const { data, error } = await supabase
+        .from("haccp_receptions")
+        .select(
+          "*, product:products(name, refrigerated), supplier:suppliers(name), staff:staff(name), movement:stock_movements(input_quantity, input_unit), non_conformities:haccp_non_conformities(id, type, description, resolved_at)",
+        )
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (error) throw error;
+      return (data ?? []) as unknown as ReceptionRow[];
+    },
+  });
+
+export type NonConformityRow = NonConformity & {
+  product: { name: string } | null;
+  staff: { name: string } | null;
+  resolved_by: { name: string } | null;
+  reception: { lot: string | null; supplier: { name: string } | null } | null;
+};
+
+export const nonConformitiesQuery = (onlyOpen: boolean) =>
+  queryOptions({
+    queryKey: ["haccp", "nc", onlyOpen],
+    queryFn: async (): Promise<NonConformityRow[]> => {
+      let q = supabase
+        .from("haccp_non_conformities")
+        .select(
+          "*, product:products(name), staff:staff!haccp_non_conformities_staff_id_fkey(name), resolved_by:staff!haccp_non_conformities_resolved_by_staff_id_fkey(name), reception:haccp_receptions(lot, supplier:suppliers(name))",
+        )
+        .order("created_at", { ascending: false })
+        .limit(300);
+      if (onlyOpen) q = q.is("resolved_at", null);
+      const { data, error } = await q;
+      if (error) throw error;
+      return (data ?? []) as unknown as NonConformityRow[];
+    },
+  });
