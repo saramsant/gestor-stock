@@ -13,6 +13,7 @@ import {
   Thermometer,
   SprayCan,
   BarChart3,
+  Calculator,
 } from "lucide-react";
 import { AppShell } from "@/components/app/AppShell";
 import { hasRole } from "@/lib/auth-client";
@@ -37,6 +38,7 @@ const NAV = [
   { to: "/gestao/limpezas", label: "Limpezas", icon: SprayCan },
   { to: "/gestao/movimentos", label: "Movimentos", icon: History },
   { to: "/gestao/relatorios", label: "Relatórios", icon: BarChart3 },
+  { to: "/gestao/contabilidade", label: "Contabilidade", icon: Calculator },
   { to: "/gestao/utentes", label: "Utentes", icon: Users },
   { to: "/gestao/fornecedores", label: "Fornecedores", icon: Truck },
   { to: "/gestao/funcionarios", label: "Funcionários", icon: UserCog },

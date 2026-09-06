@@ -46,6 +46,47 @@ export type Database = {
           },
         ]
       }
+      accounting_exports: {
+        Row: {
+          created_at: string
+          exported_by_staff_id: string
+          id: string
+          note: string | null
+          period_from: string | null
+          period_to: string | null
+          row_count: number
+          total_amount: number
+        }
+        Insert: {
+          created_at?: string
+          exported_by_staff_id: string
+          id?: string
+          note?: string | null
+          period_from?: string | null
+          period_to?: string | null
+          row_count?: number
+          total_amount?: number
+        }
+        Update: {
+          created_at?: string
+          exported_by_staff_id?: string
+          id?: string
+          note?: string | null
+          period_from?: string | null
+          period_to?: string | null
+          row_count?: number
+          total_amount?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "accounting_exports_exported_by_staff_id_fkey"
+            columns: ["exported_by_staff_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       categories: {
         Row: {
           created_at: string
@@ -500,6 +541,7 @@ export type Database = {
       }
       invoices: {
         Row: {
+          accounting_export_id: string | null
           created_at: string
           created_by_staff_id: string
           extracted_json: Json | null
@@ -514,6 +556,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          accounting_export_id?: string | null
           created_at?: string
           created_by_staff_id: string
           extracted_json?: Json | null
@@ -528,6 +571,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          accounting_export_id?: string | null
           created_at?: string
           created_by_staff_id?: string
           extracted_json?: Json | null
@@ -542,6 +586,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "invoices_accounting_export_id_fkey"
+            columns: ["accounting_export_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_exports"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "invoices_created_by_staff_id_fkey"
             columns: ["created_by_staff_id"]
@@ -597,6 +648,7 @@ export type Database = {
           stock_to_consumption: number
           stock_unit: string
           updated_at: string
+          vat_rate: number
           warehouse_id: string
         }
         Insert: {
@@ -616,6 +668,7 @@ export type Database = {
           stock_to_consumption?: number
           stock_unit?: string
           updated_at?: string
+          vat_rate?: number
           warehouse_id: string
         }
         Update: {
@@ -635,6 +688,7 @@ export type Database = {
           stock_to_consumption?: number
           stock_unit?: string
           updated_at?: string
+          vat_rate?: number
           warehouse_id?: string
         }
         Relationships: [
@@ -713,6 +767,7 @@ export type Database = {
       }
       stock_movements: {
         Row: {
+          accounting_export_id: string | null
           batch_id: string | null
           created_at: string
           expiry_date: string | null
@@ -733,6 +788,7 @@ export type Database = {
           zone_id: string | null
         }
         Insert: {
+          accounting_export_id?: string | null
           batch_id?: string | null
           created_at?: string
           expiry_date?: string | null
@@ -753,6 +809,7 @@ export type Database = {
           zone_id?: string | null
         }
         Update: {
+          accounting_export_id?: string | null
           batch_id?: string | null
           created_at?: string
           expiry_date?: string | null
@@ -773,6 +830,13 @@ export type Database = {
           zone_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "stock_movements_accounting_export_id_fkey"
+            columns: ["accounting_export_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_exports"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "stock_movements_invoice_id_fkey"
             columns: ["invoice_id"]

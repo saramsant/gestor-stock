@@ -392,8 +392,11 @@ export const cancelInvoice = createServerFn({ method: "POST" })
 
     // Delete related stock movements first (RLS allows responsáveis via products_admin? Actually movements_insert_exit only allows exits or responsáveis for entrada.)
     // Since this is a responsável-only action, we can delete movements. But RLS for delete is denied. We need service role.
+    const { data: inv } = await supabase.from("invoices").select("accounting_export_id").eq("id", data.invoiceId).single();
+    if (inv?.accounting_export_id) throw new Error("Fatura já enviada para a contabilidade; não pode ser anulada");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    await supabaseAdmin.from("stock_movements").delete().eq("invoice_id", data.invoiceId);
+    const { error: delErr } = await supabaseAdmin.from("stock_movements").delete().eq("invoice_id", data.invoiceId);
+    if (delErr) throw delErr;
 
     const { error } = await supabase.from("invoices").update({ status: "anulada" }).eq("id", data.invoiceId);
     if (error) throw error;

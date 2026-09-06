@@ -21,6 +21,7 @@ import { Route as AuthenticatedLimpezasRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedSaidaRouteImport } from './routes/_authenticated/saida'
 import { Route as AuthenticatedTemperaturasRouteImport } from './routes/_authenticated/temperaturas'
 import { Route as AuthenticatedGestaoIndexRouteImport } from './routes/_authenticated/gestao/index'
+import { Route as AuthenticatedGestaoContabilidadeRouteImport } from './routes/_authenticated/gestao/contabilidade'
 import { Route as AuthenticatedGestaoDefinicoesRouteImport } from './routes/_authenticated/gestao/definicoes'
 import { Route as AuthenticatedGestaoEntradaRouteImport } from './routes/_authenticated/gestao/entrada'
 import { Route as AuthenticatedGestaoFaturasRouteImport } from './routes/_authenticated/gestao/faturas'
@@ -94,6 +95,12 @@ const AuthenticatedGestaoIndexRoute =
   AuthenticatedGestaoIndexRouteImport.update({
     id: '/',
     path: '/',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
+const AuthenticatedGestaoContabilidadeRoute =
+  AuthenticatedGestaoContabilidadeRouteImport.update({
+    id: '/contabilidade',
+    path: '/contabilidade',
     getParentRoute: () => AuthenticatedGestaoRouteRoute,
   } as any)
 const AuthenticatedGestaoDefinicoesRoute =
@@ -180,6 +187,7 @@ export interface FileRoutesByFullPath {
   '/limpezas': typeof AuthenticatedLimpezasRoute
   '/saida': typeof AuthenticatedSaidaRoute
   '/temperaturas': typeof AuthenticatedTemperaturasRoute
+  '/gestao/contabilidade': typeof AuthenticatedGestaoContabilidadeRoute
   '/gestao/definicoes': typeof AuthenticatedGestaoDefinicoesRoute
   '/gestao/entrada': typeof AuthenticatedGestaoEntradaRoute
   '/gestao/faturas': typeof AuthenticatedGestaoFaturasRoute
@@ -204,6 +212,7 @@ export interface FileRoutesByTo {
   '/limpezas': typeof AuthenticatedLimpezasRoute
   '/saida': typeof AuthenticatedSaidaRoute
   '/temperaturas': typeof AuthenticatedTemperaturasRoute
+  '/gestao/contabilidade': typeof AuthenticatedGestaoContabilidadeRoute
   '/gestao/definicoes': typeof AuthenticatedGestaoDefinicoesRoute
   '/gestao/entrada': typeof AuthenticatedGestaoEntradaRoute
   '/gestao/faturas': typeof AuthenticatedGestaoFaturasRoute
@@ -231,6 +240,7 @@ export interface FileRoutesById {
   '/_authenticated/limpezas': typeof AuthenticatedLimpezasRoute
   '/_authenticated/saida': typeof AuthenticatedSaidaRoute
   '/_authenticated/temperaturas': typeof AuthenticatedTemperaturasRoute
+  '/_authenticated/gestao/contabilidade': typeof AuthenticatedGestaoContabilidadeRoute
   '/_authenticated/gestao/definicoes': typeof AuthenticatedGestaoDefinicoesRoute
   '/_authenticated/gestao/entrada': typeof AuthenticatedGestaoEntradaRoute
   '/_authenticated/gestao/faturas': typeof AuthenticatedGestaoFaturasRoute
@@ -258,6 +268,7 @@ export interface FileRouteTypes {
     | '/limpezas'
     | '/saida'
     | '/temperaturas'
+    | '/gestao/contabilidade'
     | '/gestao/definicoes'
     | '/gestao/entrada'
     | '/gestao/faturas'
@@ -282,6 +293,7 @@ export interface FileRouteTypes {
     | '/limpezas'
     | '/saida'
     | '/temperaturas'
+    | '/gestao/contabilidade'
     | '/gestao/definicoes'
     | '/gestao/entrada'
     | '/gestao/faturas'
@@ -308,6 +320,7 @@ export interface FileRouteTypes {
     | '/_authenticated/limpezas'
     | '/_authenticated/saida'
     | '/_authenticated/temperaturas'
+    | '/_authenticated/gestao/contabilidade'
     | '/_authenticated/gestao/definicoes'
     | '/_authenticated/gestao/entrada'
     | '/_authenticated/gestao/faturas'
@@ -415,6 +428,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedGestaoIndexRouteImport
       parentRoute: typeof AuthenticatedGestaoRouteRoute
     }
+    '/_authenticated/gestao/contabilidade': {
+      id: '/_authenticated/gestao/contabilidade'
+      path: '/contabilidade'
+      fullPath: '/gestao/contabilidade'
+      preLoaderRoute: typeof AuthenticatedGestaoContabilidadeRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
     '/_authenticated/gestao/definicoes': {
       id: '/_authenticated/gestao/definicoes'
       path: '/definicoes'
@@ -503,6 +523,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedGestaoRouteRouteChildren {
+  AuthenticatedGestaoContabilidadeRoute: typeof AuthenticatedGestaoContabilidadeRoute
   AuthenticatedGestaoDefinicoesRoute: typeof AuthenticatedGestaoDefinicoesRoute
   AuthenticatedGestaoEntradaRoute: typeof AuthenticatedGestaoEntradaRoute
   AuthenticatedGestaoFaturasRoute: typeof AuthenticatedGestaoFaturasRoute
@@ -520,6 +541,8 @@ interface AuthenticatedGestaoRouteRouteChildren {
 
 const AuthenticatedGestaoRouteRouteChildren: AuthenticatedGestaoRouteRouteChildren =
   {
+    AuthenticatedGestaoContabilidadeRoute:
+      AuthenticatedGestaoContabilidadeRoute,
     AuthenticatedGestaoDefinicoesRoute: AuthenticatedGestaoDefinicoesRoute,
     AuthenticatedGestaoEntradaRoute: AuthenticatedGestaoEntradaRoute,
     AuthenticatedGestaoFaturasRoute: AuthenticatedGestaoFaturasRoute,
