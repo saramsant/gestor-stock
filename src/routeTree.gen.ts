@@ -29,6 +29,7 @@ import { Route as AuthenticatedGestaoFuncionariosRouteImport } from './routes/_a
 import { Route as AuthenticatedGestaoHaccpRouteImport } from './routes/_authenticated/gestao/haccp'
 import { Route as AuthenticatedGestaoMovimentosRouteImport } from './routes/_authenticated/gestao/movimentos'
 import { Route as AuthenticatedGestaoProdutosRouteImport } from './routes/_authenticated/gestao/produtos'
+import { Route as AuthenticatedGestaoTemperaturasRouteImport } from './routes/_authenticated/gestao/temperaturas'
 import { Route as AuthenticatedGestaoUtentesRouteImport } from './routes/_authenticated/gestao/utentes'
 
 const IndexRoute = IndexRouteImport.update({
@@ -141,6 +142,12 @@ const AuthenticatedGestaoProdutosRoute =
     path: '/produtos',
     getParentRoute: () => AuthenticatedGestaoRouteRoute,
   } as any)
+const AuthenticatedGestaoTemperaturasRoute =
+  AuthenticatedGestaoTemperaturasRouteImport.update({
+    id: '/temperaturas',
+    path: '/temperaturas',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
 const AuthenticatedGestaoUtentesRoute =
   AuthenticatedGestaoUtentesRouteImport.update({
     id: '/utentes',
@@ -167,6 +174,7 @@ export interface FileRoutesByFullPath {
   '/gestao/haccp': typeof AuthenticatedGestaoHaccpRoute
   '/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
   '/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
+  '/gestao/temperaturas': typeof AuthenticatedGestaoTemperaturasRoute
   '/gestao/utentes': typeof AuthenticatedGestaoUtentesRoute
   '/gestao/': typeof AuthenticatedGestaoIndexRoute
 }
@@ -188,6 +196,7 @@ export interface FileRoutesByTo {
   '/gestao/haccp': typeof AuthenticatedGestaoHaccpRoute
   '/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
   '/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
+  '/gestao/temperaturas': typeof AuthenticatedGestaoTemperaturasRoute
   '/gestao/utentes': typeof AuthenticatedGestaoUtentesRoute
   '/gestao': typeof AuthenticatedGestaoIndexRoute
 }
@@ -212,6 +221,7 @@ export interface FileRoutesById {
   '/_authenticated/gestao/haccp': typeof AuthenticatedGestaoHaccpRoute
   '/_authenticated/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
   '/_authenticated/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
+  '/_authenticated/gestao/temperaturas': typeof AuthenticatedGestaoTemperaturasRoute
   '/_authenticated/gestao/utentes': typeof AuthenticatedGestaoUtentesRoute
   '/_authenticated/gestao/': typeof AuthenticatedGestaoIndexRoute
 }
@@ -236,6 +246,7 @@ export interface FileRouteTypes {
     | '/gestao/haccp'
     | '/gestao/movimentos'
     | '/gestao/produtos'
+    | '/gestao/temperaturas'
     | '/gestao/utentes'
     | '/gestao/'
   fileRoutesByTo: FileRoutesByTo
@@ -257,6 +268,7 @@ export interface FileRouteTypes {
     | '/gestao/haccp'
     | '/gestao/movimentos'
     | '/gestao/produtos'
+    | '/gestao/temperaturas'
     | '/gestao/utentes'
     | '/gestao'
   id:
@@ -280,6 +292,7 @@ export interface FileRouteTypes {
     | '/_authenticated/gestao/haccp'
     | '/_authenticated/gestao/movimentos'
     | '/_authenticated/gestao/produtos'
+    | '/_authenticated/gestao/temperaturas'
     | '/_authenticated/gestao/utentes'
     | '/_authenticated/gestao/'
   fileRoutesById: FileRoutesById
@@ -432,6 +445,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedGestaoProdutosRouteImport
       parentRoute: typeof AuthenticatedGestaoRouteRoute
     }
+    '/_authenticated/gestao/temperaturas': {
+      id: '/_authenticated/gestao/temperaturas'
+      path: '/temperaturas'
+      fullPath: '/gestao/temperaturas'
+      preLoaderRoute: typeof AuthenticatedGestaoTemperaturasRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
     '/_authenticated/gestao/utentes': {
       id: '/_authenticated/gestao/utentes'
       path: '/utentes'
@@ -451,6 +471,7 @@ interface AuthenticatedGestaoRouteRouteChildren {
   AuthenticatedGestaoHaccpRoute: typeof AuthenticatedGestaoHaccpRoute
   AuthenticatedGestaoMovimentosRoute: typeof AuthenticatedGestaoMovimentosRoute
   AuthenticatedGestaoProdutosRoute: typeof AuthenticatedGestaoProdutosRoute
+  AuthenticatedGestaoTemperaturasRoute: typeof AuthenticatedGestaoTemperaturasRoute
   AuthenticatedGestaoUtentesRoute: typeof AuthenticatedGestaoUtentesRoute
   AuthenticatedGestaoIndexRoute: typeof AuthenticatedGestaoIndexRoute
 }
@@ -465,6 +486,7 @@ const AuthenticatedGestaoRouteRouteChildren: AuthenticatedGestaoRouteRouteChildr
     AuthenticatedGestaoHaccpRoute: AuthenticatedGestaoHaccpRoute,
     AuthenticatedGestaoMovimentosRoute: AuthenticatedGestaoMovimentosRoute,
     AuthenticatedGestaoProdutosRoute: AuthenticatedGestaoProdutosRoute,
+    AuthenticatedGestaoTemperaturasRoute: AuthenticatedGestaoTemperaturasRoute,
     AuthenticatedGestaoUtentesRoute: AuthenticatedGestaoUtentesRoute,
     AuthenticatedGestaoIndexRoute: AuthenticatedGestaoIndexRoute,
   }
