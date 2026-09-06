@@ -45,17 +45,18 @@ function EntryPage() {
       product
         ? evaluateHaccp({
             refrigerated: product.refrigerated,
-            transportTemperature: haccp.temperature.trim() ? toNum(haccp.temperature) : null,
+            transportTemperature: haccp.tempUnknown ? null : haccp.temperature.trim() ? toNum(haccp.temperature) : null,
+            temperatureUnknown: haccp.tempUnknown,
             packagingStatus: haccp.packaging,
             expiryDate: expiry || null,
           })
         : [],
-    [product, haccp.temperature, haccp.packaging, expiry],
+    [product, haccp.temperature, haccp.tempUnknown, haccp.packaging, expiry],
   );
 
   const missingLot = !!product?.requires_lot && !lot.trim();
   const missingExpiry = !!product?.requires_expiry && !expiry;
-  const missingTemp = !!product?.refrigerated && !haccp.temperature.trim();
+  const missingTemp = !!product?.refrigerated && !haccp.tempUnknown && !haccp.temperature.trim();
   const canSubmit = !!product && toNum(qty) > 0 && !missingLot && !missingExpiry && !missingTemp && haccp.signed && !busy;
 
   const onSubmit = async (e: React.FormEvent) => {

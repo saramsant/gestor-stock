@@ -106,7 +106,8 @@ export const registerEntry = createServerFn({ method: "POST" })
 
     if (p.requires_lot && !data.lot?.trim()) throw new Error("Este produto exige lote");
     if (p.requires_expiry && !data.expiryDate) throw new Error("Este produto exige data de validade");
-    if (p.refrigerated && data.haccp?.transportTemperature == null) throw new Error("Produto refrigerado exige temperatura de transporte");
+    if (p.refrigerated && data.haccp?.transportTemperature == null && !data.haccp?.temperatureUnknown)
+      throw new Error("Produto refrigerado exige temperatura de transporte (ou marque «sem informação»)");
 
     const factor = data.unit === "purchase" ? Number(p.purchase_to_stock) || 1 : 1;
     const quantityStock = data.quantity * factor;

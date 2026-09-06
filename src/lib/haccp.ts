@@ -9,6 +9,8 @@ export const SHORT_EXPIRY_DAYS = 30;
 
 export const haccpSchema = z.object({
   transportTemperature: z.number().min(-50).max(80).nullable().optional(),
+  /** true = não há informação de temperatura (ex.: compra direta com transporte próprio). */
+  temperatureUnknown: z.boolean().default(false),
   packagingStatus: z.enum(["boa", "danificada"]).default("boa"),
   correctiveAction: z.string().trim().max(500).nullable().optional(),
   signedByName: z.string().trim().min(2).max(120),
@@ -39,13 +41,17 @@ export function daysUntil(dateIso: string | null | undefined): number | null {
 export function evaluateHaccp(input: {
   refrigerated: boolean;
   transportTemperature?: number | null;
+  /** true = utilizador declarou que não há informação de temperatura. */
+  temperatureUnknown?: boolean;
   packagingStatus: "boa" | "danificada";
   expiryDate?: string | null;
 }): Finding[] {
   const findings: Finding[] = [];
   if (input.refrigerated) {
     if (input.transportTemperature == null) {
-      findings.push({ type: "temperatura", description: "Temperatura de transporte não registada em produto refrigerado" });
+      if (!input.temperatureUnknown) {
+        findings.push({ type: "temperatura", description: "Temperatura de transporte não registada em produto refrigerado" });
+      }
     } else if (input.transportTemperature > REFRIGERATED_MAX_TEMP) {
       findings.push({
         type: "temperatura",
@@ -84,9 +90,16 @@ export async function createReception(
   const findings = evaluateHaccp({
     refrigerated: args.refrigerated,
     transportTemperature: args.haccp.transportTemperature ?? null,
+    temperatureUnknown: args.haccp.temperatureUnknown,
     packagingStatus: args.haccp.packagingStatus,
     expiryDate: args.expiryDate ?? null,
   });
+  const baseNote = args.haccp.note?.trim() || null;
+  const noTempNote =
+    args.refrigerated && args.haccp.transportTemperature == null && args.haccp.temperatureUnknown
+      ? "Sem informação de temperatura de transporte"
+      : null;
+  const note = [baseNote, noTempNote].filter(Boolean).join(" — ") || null;
   const { data: reception, error } = await supabase
     .from("haccp_receptions")
     .insert({
@@ -102,7 +115,7 @@ export async function createReception(
       conform: findings.length === 0,
       corrective_action: args.haccp.correctiveAction?.trim() || null,
       signed_by_name: args.haccp.signedByName,
-      note: args.haccp.note?.trim() || null,
+      note,
     })
     .select("id")
     .single();
