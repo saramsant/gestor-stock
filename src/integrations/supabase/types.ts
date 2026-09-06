@@ -75,6 +75,187 @@ export type Database = {
           },
         ]
       }
+      haccp_non_conformities: {
+        Row: {
+          corrective_action: string | null
+          created_at: string
+          description: string
+          id: string
+          product_id: string | null
+          reception_id: string | null
+          resolved_at: string | null
+          resolved_by_staff_id: string | null
+          source: string
+          staff_id: string
+          type: string
+          updated_at: string
+        }
+        Insert: {
+          corrective_action?: string | null
+          created_at?: string
+          description: string
+          id?: string
+          product_id?: string | null
+          reception_id?: string | null
+          resolved_at?: string | null
+          resolved_by_staff_id?: string | null
+          source?: string
+          staff_id: string
+          type: string
+          updated_at?: string
+        }
+        Update: {
+          corrective_action?: string | null
+          created_at?: string
+          description?: string
+          id?: string
+          product_id?: string | null
+          reception_id?: string | null
+          resolved_at?: string | null
+          resolved_by_staff_id?: string | null
+          source?: string
+          staff_id?: string
+          type?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "haccp_non_conformities_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "product_stock"
+            referencedColumns: ["product_id"]
+          },
+          {
+            foreignKeyName: "haccp_non_conformities_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "haccp_non_conformities_reception_id_fkey"
+            columns: ["reception_id"]
+            isOneToOne: false
+            referencedRelation: "haccp_receptions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "haccp_non_conformities_resolved_by_staff_id_fkey"
+            columns: ["resolved_by_staff_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "haccp_non_conformities_staff_id_fkey"
+            columns: ["staff_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      haccp_receptions: {
+        Row: {
+          conform: boolean
+          corrective_action: string | null
+          created_at: string
+          expiry_date: string | null
+          id: string
+          invoice_id: string | null
+          lot: string | null
+          movement_id: string | null
+          note: string | null
+          packaging_status: string
+          product_id: string
+          signed_at: string
+          signed_by_name: string
+          staff_id: string
+          supplier_id: string | null
+          transport_temperature: number | null
+        }
+        Insert: {
+          conform?: boolean
+          corrective_action?: string | null
+          created_at?: string
+          expiry_date?: string | null
+          id?: string
+          invoice_id?: string | null
+          lot?: string | null
+          movement_id?: string | null
+          note?: string | null
+          packaging_status?: string
+          product_id: string
+          signed_at?: string
+          signed_by_name: string
+          staff_id: string
+          supplier_id?: string | null
+          transport_temperature?: number | null
+        }
+        Update: {
+          conform?: boolean
+          corrective_action?: string | null
+          created_at?: string
+          expiry_date?: string | null
+          id?: string
+          invoice_id?: string | null
+          lot?: string | null
+          movement_id?: string | null
+          note?: string | null
+          packaging_status?: string
+          product_id?: string
+          signed_at?: string
+          signed_by_name?: string
+          staff_id?: string
+          supplier_id?: string | null
+          transport_temperature?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "haccp_receptions_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "haccp_receptions_movement_id_fkey"
+            columns: ["movement_id"]
+            isOneToOne: false
+            referencedRelation: "stock_movements"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "haccp_receptions_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "product_stock"
+            referencedColumns: ["product_id"]
+          },
+          {
+            foreignKeyName: "haccp_receptions_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "haccp_receptions_staff_id_fkey"
+            columns: ["staff_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "haccp_receptions_supplier_id_fkey"
+            columns: ["supplier_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       invoice_items: {
         Row: {
           created_at: string
@@ -359,10 +540,12 @@ export type Database = {
         Row: {
           batch_id: string | null
           created_at: string
+          expiry_date: string | null
           id: string
           input_quantity: number
           input_unit: string
           invoice_id: string | null
+          lot: string | null
           note: string | null
           product_id: string
           quantity: number
@@ -377,10 +560,12 @@ export type Database = {
         Insert: {
           batch_id?: string | null
           created_at?: string
+          expiry_date?: string | null
           id?: string
           input_quantity: number
           input_unit: string
           invoice_id?: string | null
+          lot?: string | null
           note?: string | null
           product_id: string
           quantity: number
@@ -395,10 +580,12 @@ export type Database = {
         Update: {
           batch_id?: string | null
           created_at?: string
+          expiry_date?: string | null
           id?: string
           input_quantity?: number
           input_unit?: string
           invoice_id?: string | null
+          lot?: string | null
           note?: string | null
           product_id?: string
           quantity?: number
