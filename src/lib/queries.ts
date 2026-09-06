@@ -366,6 +366,24 @@ export const cleaningLogsQuery = (sinceIso: string, limit = 500) =>
     },
   });
 
+// ---- Fase 7: contabilidade ----
+export type AccountingExport = Database["public"]["Tables"]["accounting_exports"]["Row"] & {
+  exported_by: { name: string } | null;
+};
+
+export const accountingExportsQuery = queryOptions({
+  queryKey: ["accounting", "exports"],
+  queryFn: async (): Promise<AccountingExport[]> => {
+    const { data, error } = await supabase
+      .from("accounting_exports")
+      .select("*, exported_by:staff(name)")
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (error) throw error;
+    return (data ?? []) as unknown as AccountingExport[];
+  },
+});
+
 /** Início do dia de hoje (hora local) em ISO. */
 export function startOfTodayIso() {
   const d = new Date();
