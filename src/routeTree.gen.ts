@@ -24,6 +24,7 @@ import { Route as AuthenticatedGestaoEntradaRouteImport } from './routes/_authen
 import { Route as AuthenticatedGestaoFaturasRouteImport } from './routes/_authenticated/gestao/faturas'
 import { Route as AuthenticatedGestaoFornecedoresRouteImport } from './routes/_authenticated/gestao/fornecedores'
 import { Route as AuthenticatedGestaoFuncionariosRouteImport } from './routes/_authenticated/gestao/funcionarios'
+import { Route as AuthenticatedGestaoHaccpRouteImport } from './routes/_authenticated/gestao/haccp'
 import { Route as AuthenticatedGestaoMovimentosRouteImport } from './routes/_authenticated/gestao/movimentos'
 import { Route as AuthenticatedGestaoProdutosRouteImport } from './routes/_authenticated/gestao/produtos'
 import { Route as AuthenticatedGestaoUtentesRouteImport } from './routes/_authenticated/gestao/utentes'
@@ -109,6 +110,12 @@ const AuthenticatedGestaoFuncionariosRoute =
     path: '/funcionarios',
     getParentRoute: () => AuthenticatedGestaoRouteRoute,
   } as any)
+const AuthenticatedGestaoHaccpRoute =
+  AuthenticatedGestaoHaccpRouteImport.update({
+    id: '/haccp',
+    path: '/haccp',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
 const AuthenticatedGestaoMovimentosRoute =
   AuthenticatedGestaoMovimentosRouteImport.update({
     id: '/movimentos',
@@ -142,6 +149,7 @@ export interface FileRoutesByFullPath {
   '/gestao/faturas': typeof AuthenticatedGestaoFaturasRoute
   '/gestao/fornecedores': typeof AuthenticatedGestaoFornecedoresRoute
   '/gestao/funcionarios': typeof AuthenticatedGestaoFuncionariosRoute
+  '/gestao/haccp': typeof AuthenticatedGestaoHaccpRoute
   '/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
   '/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
   '/gestao/utentes': typeof AuthenticatedGestaoUtentesRoute
@@ -160,6 +168,7 @@ export interface FileRoutesByTo {
   '/gestao/faturas': typeof AuthenticatedGestaoFaturasRoute
   '/gestao/fornecedores': typeof AuthenticatedGestaoFornecedoresRoute
   '/gestao/funcionarios': typeof AuthenticatedGestaoFuncionariosRoute
+  '/gestao/haccp': typeof AuthenticatedGestaoHaccpRoute
   '/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
   '/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
   '/gestao/utentes': typeof AuthenticatedGestaoUtentesRoute
@@ -181,6 +190,7 @@ export interface FileRoutesById {
   '/_authenticated/gestao/faturas': typeof AuthenticatedGestaoFaturasRoute
   '/_authenticated/gestao/fornecedores': typeof AuthenticatedGestaoFornecedoresRoute
   '/_authenticated/gestao/funcionarios': typeof AuthenticatedGestaoFuncionariosRoute
+  '/_authenticated/gestao/haccp': typeof AuthenticatedGestaoHaccpRoute
   '/_authenticated/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
   '/_authenticated/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
   '/_authenticated/gestao/utentes': typeof AuthenticatedGestaoUtentesRoute
@@ -202,6 +212,7 @@ export interface FileRouteTypes {
     | '/gestao/faturas'
     | '/gestao/fornecedores'
     | '/gestao/funcionarios'
+    | '/gestao/haccp'
     | '/gestao/movimentos'
     | '/gestao/produtos'
     | '/gestao/utentes'
@@ -220,6 +231,7 @@ export interface FileRouteTypes {
     | '/gestao/faturas'
     | '/gestao/fornecedores'
     | '/gestao/funcionarios'
+    | '/gestao/haccp'
     | '/gestao/movimentos'
     | '/gestao/produtos'
     | '/gestao/utentes'
@@ -240,6 +252,7 @@ export interface FileRouteTypes {
     | '/_authenticated/gestao/faturas'
     | '/_authenticated/gestao/fornecedores'
     | '/_authenticated/gestao/funcionarios'
+    | '/_authenticated/gestao/haccp'
     | '/_authenticated/gestao/movimentos'
     | '/_authenticated/gestao/produtos'
     | '/_authenticated/gestao/utentes'
@@ -359,6 +372,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedGestaoFuncionariosRouteImport
       parentRoute: typeof AuthenticatedGestaoRouteRoute
     }
+    '/_authenticated/gestao/haccp': {
+      id: '/_authenticated/gestao/haccp'
+      path: '/haccp'
+      fullPath: '/gestao/haccp'
+      preLoaderRoute: typeof AuthenticatedGestaoHaccpRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
     '/_authenticated/gestao/movimentos': {
       id: '/_authenticated/gestao/movimentos'
       path: '/movimentos'
@@ -389,6 +409,7 @@ interface AuthenticatedGestaoRouteRouteChildren {
   AuthenticatedGestaoFaturasRoute: typeof AuthenticatedGestaoFaturasRoute
   AuthenticatedGestaoFornecedoresRoute: typeof AuthenticatedGestaoFornecedoresRoute
   AuthenticatedGestaoFuncionariosRoute: typeof AuthenticatedGestaoFuncionariosRoute
+  AuthenticatedGestaoHaccpRoute: typeof AuthenticatedGestaoHaccpRoute
   AuthenticatedGestaoMovimentosRoute: typeof AuthenticatedGestaoMovimentosRoute
   AuthenticatedGestaoProdutosRoute: typeof AuthenticatedGestaoProdutosRoute
   AuthenticatedGestaoUtentesRoute: typeof AuthenticatedGestaoUtentesRoute
@@ -402,6 +423,7 @@ const AuthenticatedGestaoRouteRouteChildren: AuthenticatedGestaoRouteRouteChildr
     AuthenticatedGestaoFaturasRoute: AuthenticatedGestaoFaturasRoute,
     AuthenticatedGestaoFornecedoresRoute: AuthenticatedGestaoFornecedoresRoute,
     AuthenticatedGestaoFuncionariosRoute: AuthenticatedGestaoFuncionariosRoute,
+    AuthenticatedGestaoHaccpRoute: AuthenticatedGestaoHaccpRoute,
     AuthenticatedGestaoMovimentosRoute: AuthenticatedGestaoMovimentosRoute,
     AuthenticatedGestaoProdutosRoute: AuthenticatedGestaoProdutosRoute,
     AuthenticatedGestaoUtentesRoute: AuthenticatedGestaoUtentesRoute,
