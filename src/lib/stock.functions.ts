@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { createReception, haccpSchema, type Finding } from "@/lib/haccp";
 
 const exitSchema = z.object({
   items: z
@@ -75,6 +76,9 @@ const entrySchema = z.object({
   unitPrice: z.number().nonnegative().max(1000000).nullable().optional(),
   supplierId: z.string().uuid().nullable().optional(),
   note: z.string().trim().max(300).optional(),
+  lot: z.string().trim().max(60).nullable().optional(),
+  expiryDate: z.string().nullable().optional(),
+  haccp: haccpSchema.nullable().optional(),
 });
 
 export type EntryInput = z.input<typeof entrySchema>;
@@ -95,26 +99,36 @@ export const registerEntry = createServerFn({ method: "POST" })
 
     const { data: p, error: prodError } = await supabase
       .from("products")
-      .select("id, warehouse_id, purchase_to_stock, purchase_unit, stock_unit")
+      .select("id, warehouse_id, purchase_to_stock, purchase_unit, stock_unit, refrigerated, requires_lot, requires_expiry")
       .eq("id", data.productId)
       .single();
     if (prodError || !p) throw new Error("Produto não encontrado");
 
+    if (p.requires_lot && !data.lot?.trim()) throw new Error("Este produto exige lote");
+    if (p.requires_expiry && !data.expiryDate) throw new Error("Este produto exige data de validade");
+    if (p.refrigerated && data.haccp?.transportTemperature == null) throw new Error("Produto refrigerado exige temperatura de transporte");
+
     const factor = data.unit === "purchase" ? Number(p.purchase_to_stock) || 1 : 1;
     const quantityStock = data.quantity * factor;
 
-    const { error } = await supabase.from("stock_movements").insert({
-      product_id: p.id,
-      warehouse_id: p.warehouse_id,
-      type: "entrada",
-      quantity: quantityStock,
-      input_quantity: data.quantity,
-      input_unit: data.unit === "purchase" ? p.purchase_unit : p.stock_unit,
-      staff_id: staff.id,
-      supplier_id: data.supplierId ?? null,
-      unit_price: data.unitPrice ?? null,
-      note: data.note ?? null,
-    });
+    const { data: movement, error } = await supabase
+      .from("stock_movements")
+      .insert({
+        product_id: p.id,
+        warehouse_id: p.warehouse_id,
+        type: "entrada",
+        quantity: quantityStock,
+        input_quantity: data.quantity,
+        input_unit: data.unit === "purchase" ? p.purchase_unit : p.stock_unit,
+        staff_id: staff.id,
+        supplier_id: data.supplierId ?? null,
+        unit_price: data.unitPrice ?? null,
+        note: data.note ?? null,
+        lot: data.lot?.trim() || null,
+        expiry_date: data.expiryDate || null,
+      })
+      .select("id")
+      .single();
     if (error) throw error;
 
     if (data.unitPrice != null && data.unit === "purchase") {
@@ -122,7 +136,22 @@ export const registerEntry = createServerFn({ method: "POST" })
       await supabase.from("products").update({ last_price: pricePerStockUnit }).eq("id", p.id);
     }
 
-    return { ok: true as const, quantityStock };
+    let findings: Finding[] = [];
+    if (data.haccp) {
+      const r = await createReception(supabase, {
+        movementId: movement.id,
+        productId: p.id,
+        supplierId: data.supplierId ?? null,
+        staffId: staff.id,
+        refrigerated: p.refrigerated,
+        lot: data.lot ?? null,
+        expiryDate: data.expiryDate ?? null,
+        haccp: data.haccp,
+      });
+      findings = r.findings;
+    }
+
+    return { ok: true as const, quantityStock, findings };
   });
 
 const importSchema = z.object({

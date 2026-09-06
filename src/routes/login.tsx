@@ -10,6 +10,7 @@ import { homeFor } from "@/lib/auth-client";
 import { NumPad, PinDots } from "@/components/app/NumPad";
 
 export const Route = createFileRoute("/login")({
+  ssr: false,
   head: () => ({
     meta: [
       { title: "Entrar — Gestão de Stocks do Lar" },
