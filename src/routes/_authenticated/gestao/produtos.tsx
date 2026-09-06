@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
-import { Pencil, Plus } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { Camera, Image as ImageIcon, Pencil, Plus } from "lucide-react";
+import { getProductPhotoUrl, removeProductPhoto, uploadProductPhoto } from "@/lib/product-photos.functions";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
