@@ -12,6 +12,7 @@ import { hasRole } from "@/lib/auth-client";
 import { cleaningLogsQuery, cleaningTasksQuery, startOfTodayIso, zonesQuery, type Zone } from "@/lib/queries";
 import { recordCleaning } from "@/lib/haccp.functions";
 import { formatDateTime } from "@/lib/format";
+import { FREQ_LABEL } from "@/lib/haccp";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/limpezas")({
@@ -25,8 +26,6 @@ export const Route = createFileRoute("/_authenticated/limpezas")({
 });
 
 const authRoute = getRouteApi("/_authenticated");
-
-export const FREQ_LABEL: Record<string, string> = { diaria: "Diária", semanal: "Semanal", mensal: "Mensal" };
 
 type Step = "zone" | "tasks" | "done";
 

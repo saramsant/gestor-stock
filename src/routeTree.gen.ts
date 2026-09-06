@@ -17,6 +17,7 @@ import { Route as AuthenticatedCozinhaRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedGestaoRouteRouteImport } from './routes/_authenticated/gestao/route'
 import { Route as AuthenticatedInicioRouteImport } from './routes/_authenticated/inicio'
 import { Route as AuthenticatedLimpezaRouteImport } from './routes/_authenticated/limpeza'
+import { Route as AuthenticatedLimpezasRouteImport } from './routes/_authenticated/limpezas'
 import { Route as AuthenticatedSaidaRouteImport } from './routes/_authenticated/saida'
 import { Route as AuthenticatedTemperaturasRouteImport } from './routes/_authenticated/temperaturas'
 import { Route as AuthenticatedGestaoIndexRouteImport } from './routes/_authenticated/gestao/index'
@@ -68,6 +69,11 @@ const AuthenticatedInicioRoute = AuthenticatedInicioRouteImport.update({
 const AuthenticatedLimpezaRoute = AuthenticatedLimpezaRouteImport.update({
   id: '/limpeza',
   path: '/limpeza',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedLimpezasRoute = AuthenticatedLimpezasRouteImport.update({
+  id: '/limpezas',
+  path: '/limpezas',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedSaidaRoute = AuthenticatedSaidaRouteImport.update({
@@ -150,6 +156,7 @@ export interface FileRoutesByFullPath {
   '/cozinha': typeof AuthenticatedCozinhaRoute
   '/inicio': typeof AuthenticatedInicioRoute
   '/limpeza': typeof AuthenticatedLimpezaRoute
+  '/limpezas': typeof AuthenticatedLimpezasRoute
   '/saida': typeof AuthenticatedSaidaRoute
   '/temperaturas': typeof AuthenticatedTemperaturasRoute
   '/gestao/definicoes': typeof AuthenticatedGestaoDefinicoesRoute
@@ -170,6 +177,7 @@ export interface FileRoutesByTo {
   '/cozinha': typeof AuthenticatedCozinhaRoute
   '/inicio': typeof AuthenticatedInicioRoute
   '/limpeza': typeof AuthenticatedLimpezaRoute
+  '/limpezas': typeof AuthenticatedLimpezasRoute
   '/saida': typeof AuthenticatedSaidaRoute
   '/temperaturas': typeof AuthenticatedTemperaturasRoute
   '/gestao/definicoes': typeof AuthenticatedGestaoDefinicoesRoute
@@ -193,6 +201,7 @@ export interface FileRoutesById {
   '/_authenticated/cozinha': typeof AuthenticatedCozinhaRoute
   '/_authenticated/inicio': typeof AuthenticatedInicioRoute
   '/_authenticated/limpeza': typeof AuthenticatedLimpezaRoute
+  '/_authenticated/limpezas': typeof AuthenticatedLimpezasRoute
   '/_authenticated/saida': typeof AuthenticatedSaidaRoute
   '/_authenticated/temperaturas': typeof AuthenticatedTemperaturasRoute
   '/_authenticated/gestao/definicoes': typeof AuthenticatedGestaoDefinicoesRoute
@@ -216,6 +225,7 @@ export interface FileRouteTypes {
     | '/cozinha'
     | '/inicio'
     | '/limpeza'
+    | '/limpezas'
     | '/saida'
     | '/temperaturas'
     | '/gestao/definicoes'
@@ -236,6 +246,7 @@ export interface FileRouteTypes {
     | '/cozinha'
     | '/inicio'
     | '/limpeza'
+    | '/limpezas'
     | '/saida'
     | '/temperaturas'
     | '/gestao/definicoes'
@@ -258,6 +269,7 @@ export interface FileRouteTypes {
     | '/_authenticated/cozinha'
     | '/_authenticated/inicio'
     | '/_authenticated/limpeza'
+    | '/_authenticated/limpezas'
     | '/_authenticated/saida'
     | '/_authenticated/temperaturas'
     | '/_authenticated/gestao/definicoes'
@@ -334,6 +346,13 @@ declare module '@tanstack/react-router' {
       path: '/limpeza'
       fullPath: '/limpeza'
       preLoaderRoute: typeof AuthenticatedLimpezaRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/limpezas': {
+      id: '/_authenticated/limpezas'
+      path: '/limpezas'
+      fullPath: '/limpezas'
+      preLoaderRoute: typeof AuthenticatedLimpezasRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/saida': {
@@ -461,6 +480,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedCozinhaRoute: typeof AuthenticatedCozinhaRoute
   AuthenticatedInicioRoute: typeof AuthenticatedInicioRoute
   AuthenticatedLimpezaRoute: typeof AuthenticatedLimpezaRoute
+  AuthenticatedLimpezasRoute: typeof AuthenticatedLimpezasRoute
   AuthenticatedSaidaRoute: typeof AuthenticatedSaidaRoute
   AuthenticatedTemperaturasRoute: typeof AuthenticatedTemperaturasRoute
 }
@@ -471,6 +491,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCozinhaRoute: AuthenticatedCozinhaRoute,
   AuthenticatedInicioRoute: AuthenticatedInicioRoute,
   AuthenticatedLimpezaRoute: AuthenticatedLimpezaRoute,
+  AuthenticatedLimpezasRoute: AuthenticatedLimpezasRoute,
   AuthenticatedSaidaRoute: AuthenticatedSaidaRoute,
   AuthenticatedTemperaturasRoute: AuthenticatedTemperaturasRoute,
 }

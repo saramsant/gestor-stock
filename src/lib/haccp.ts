@@ -137,3 +137,5 @@ export async function createReception(
   }
   return { receptionId: reception.id, findings };
 }
+
+export const FREQ_LABEL: Record<string, string> = { diaria: "Diária", semanal: "Semanal", mensal: "Mensal" };
