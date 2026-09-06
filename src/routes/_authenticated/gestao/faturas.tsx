@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, getRouteApi, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -20,11 +20,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { PageHeader, TextField, NativeSelect } from "@/components/app/form";
+import { PageHeader, TextField, NativeSelect, toNum } from "@/components/app/form";
 import { formatMoney } from "@/lib/format";
 import { formatQty } from "@/components/app/exit-ui";
+import { HaccpBlock, emptyHaccp, haccpToInput } from "@/components/app/HaccpBlock";
+import { evaluateHaccp, type Finding } from "@/lib/haccp";
 import { invoicesQuery, invoiceDetailQuery, productsQuery, suppliersQuery, type InvoiceItemWithProduct, type ProductWithStock, type Supplier } from "@/lib/queries";
 import { uploadInvoice, extractInvoice, confirmInvoice, cancelInvoice } from "@/lib/invoice.functions";
+
+const authRoute = getRouteApi("/_authenticated");
 
 export const Route = createFileRoute("/_authenticated/gestao/faturas")({
   head: () => ({ meta: [{ title: "Faturas — Gestão de Stocks" }] }),
@@ -174,6 +178,7 @@ function InvoiceDetail({
   suppliers: Supplier[];
 }) {
   const queryClient = useQueryClient();
+  const { me } = authRoute.useRouteContext();
   const detail = useQuery(invoiceDetailQuery(invoiceId));
   const doExtract = useServerFn(extractInvoice);
   const doConfirm = useServerFn(confirmInvoice);
