@@ -17,7 +17,7 @@ import {
 } from "@/components/app/exit-ui";
 import { hasRole } from "@/lib/auth-client";
 import { productsQuery, residentsQuery, type ProductWithStock, type Resident } from "@/lib/queries";
-import { registerExits } from "@/lib/stock.functions";
+import { submitOrQueue } from "@/lib/offline";
 
 export const Route = createFileRoute("/_authenticated/saida")({
   head: () => ({ meta: [{ title: "Saída para utente — Gestão de Stocks" }] }),
@@ -44,7 +44,6 @@ function ResidentExitPage() {
 
   const residents = useQuery(residentsQuery());
   const products = useQuery(productsQuery({ warehouseCode: "higiene" }));
-  const submit = useServerFn(registerExits);
   const queryClient = useQueryClient();
 
   const filteredResidents = useMemo(() => {

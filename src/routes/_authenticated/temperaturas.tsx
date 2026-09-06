@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { AppShell } from "@/components/app/AppShell";
 import { hasRole } from "@/lib/auth-client";
 import { equipmentQuery, startOfTodayIso, temperaturesQuery, type Equipment, type TemperatureRow } from "@/lib/queries";
-import { recordTemperature } from "@/lib/haccp.functions";
+import { submitOrQueue } from "@/lib/offline";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -86,7 +86,6 @@ function EquipmentCard({
   const [value, setValue] = useState<string>(() => String((min + max) / 2));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const save = useServerFn(recordTemperature);
   const queryClient = useQueryClient();
 
   const num = Number(value.replace(",", "."));

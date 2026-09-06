@@ -9,7 +9,7 @@ import { AppShell } from "@/components/app/AppShell";
 import { BigTile, StepHeader, SuccessScreen } from "@/components/app/exit-ui";
 import { hasRole } from "@/lib/auth-client";
 import { cleaningLogsQuery, cleaningTasksQuery, startOfTodayIso, zonesQuery, type Zone } from "@/lib/queries";
-import { recordCleaning } from "@/lib/haccp.functions";
+import { submitOrQueue } from "@/lib/offline";
 import { formatDateTime } from "@/lib/format";
 import { FREQ_LABEL } from "@/lib/haccp";
 import { cn } from "@/lib/utils";
@@ -40,7 +40,6 @@ function CleaningChecklistPage() {
   const zones = useQuery(zonesQuery());
   const tasks = useQuery(cleaningTasksQuery());
   const todayLogs = useQuery(cleaningLogsQuery(startOfTodayIso()));
-  const submit = useServerFn(recordCleaning);
   const queryClient = useQueryClient();
 
   const reset = useCallback(() => {
