@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
+import { createReception, haccpSchema, type Finding } from "@/lib/haccp";
 
 const LOVABLE_AI_BASE_URL = "https://ai.gateway.lovable.dev/v1";
 
