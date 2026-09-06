@@ -235,7 +235,7 @@ function InvoiceDetail({
       }
     }
     return out;
-  }, [confirmedWithProduct.map((i) => `${i.id}:${i.product_id}:${i.expiry_date}`).join(","), haccp.temperature, haccp.packaging, products]);
+  }, [confirmedWithProduct.map((i) => `${i.id}:${i.product_id}:${i.expiry_date}`).join(","), haccp.temperature, haccp.tempUnknown, haccp.packaging, products]);
 
   const updateItem = (id: string, patch: Partial<InvoiceItemWithProduct>) => {
     setEditedItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
