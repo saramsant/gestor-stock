@@ -221,12 +221,12 @@ function InvoiceDetail({
   const confirmedWithProduct = editedItems.filter((it) => it.status === "confirmado" && it.product_id);
   const anyRefrigerated = confirmedWithProduct.some((it) => products.find((p) => p.id === it.product_id)?.refrigerated);
   const findings = useMemo(() => {
-    const temp = haccp.temperature.trim() ? toNum(haccp.temperature) : null;
+    const temp = haccp.tempUnknown ? null : haccp.temperature.trim() ? toNum(haccp.temperature) : null;
     const seen = new Set<string>();
     const out: Finding[] = [];
     for (const it of confirmedWithProduct) {
       const p = products.find((x) => x.id === it.product_id);
-      for (const f of evaluateHaccp({ refrigerated: !!p?.refrigerated, transportTemperature: temp, packagingStatus: haccp.packaging, expiryDate: it.expiry_date ?? null })) {
+      for (const f of evaluateHaccp({ refrigerated: !!p?.refrigerated, transportTemperature: temp, temperatureUnknown: haccp.tempUnknown, packagingStatus: haccp.packaging, expiryDate: it.expiry_date ?? null })) {
         const key = f.type + f.description;
         if (!seen.has(key)) {
           seen.add(key);
@@ -235,7 +235,7 @@ function InvoiceDetail({
       }
     }
     return out;
-  }, [confirmedWithProduct.map((i) => `${i.id}:${i.product_id}:${i.expiry_date}`).join(","), haccp.temperature, haccp.packaging, products]);
+  }, [confirmedWithProduct.map((i) => `${i.id}:${i.product_id}:${i.expiry_date}`).join(","), haccp.temperature, haccp.tempUnknown, haccp.packaging, products]);
 
   const updateItem = (id: string, patch: Partial<InvoiceItemWithProduct>) => {
     setEditedItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
@@ -473,7 +473,7 @@ function InvoiceDetail({
                 type="button"
                 className="h-12 gap-2"
                 onClick={handleConfirm}
-                disabled={confirming || editedItems.every((it) => it.status !== "confirmado") || (confirmedWithProduct.length > 0 && (!haccp.signed || (anyRefrigerated && !haccp.temperature.trim())))}
+                disabled={confirming || editedItems.every((it) => it.status !== "confirmado") || (confirmedWithProduct.length > 0 && (!haccp.signed || (anyRefrigerated && !haccp.tempUnknown && !haccp.temperature.trim())))}
               >
                 {confirming ? <Loader2 className="size-5 animate-spin" /> : <Check className="size-5" />}
                 Confirmar entradas

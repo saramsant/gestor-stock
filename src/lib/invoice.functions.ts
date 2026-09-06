@@ -295,7 +295,8 @@ export const confirmInvoice = createServerFn({ method: "POST" })
 
     if (data.haccp) {
       const needsTemp = confirmedItems.some((it) => it.productId && productMap.get(it.productId)?.refrigerated);
-      if (needsTemp && data.haccp.transportTemperature == null) throw new Error("Há produtos refrigerados: indique a temperatura de transporte");
+      if (needsTemp && data.haccp.transportTemperature == null && !data.haccp.temperatureUnknown)
+        throw new Error("Há produtos refrigerados: indique a temperatura de transporte (ou marque «sem informação»)");
     }
 
     const movements: any[] = [];

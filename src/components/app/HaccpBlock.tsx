@@ -5,16 +5,19 @@ import { cn } from "@/lib/utils";
 
 export type HaccpFormState = {
   temperature: string;
+  /** true = não há informação de temperatura (ex.: compra direta com transporte próprio). */
+  tempUnknown: boolean;
   packaging: "boa" | "danificada";
   correctiveAction: string;
   signed: boolean;
 };
 
-export const emptyHaccp = (): HaccpFormState => ({ temperature: "", packaging: "boa", correctiveAction: "", signed: false });
+export const emptyHaccp = (): HaccpFormState => ({ temperature: "", tempUnknown: false, packaging: "boa", correctiveAction: "", signed: false });
 
 export function haccpToInput(state: HaccpFormState, signerName: string) {
   return {
-    transportTemperature: state.temperature.trim() ? toNum(state.temperature) : null,
+    transportTemperature: state.tempUnknown ? null : state.temperature.trim() ? toNum(state.temperature) : null,
+    temperatureUnknown: state.tempUnknown,
     packagingStatus: state.packaging,
     correctiveAction: state.correctiveAction.trim() || null,
     signedByName: signerName,
@@ -43,14 +46,26 @@ export function HaccpBlock({
         <ShieldCheck className="size-5 text-primary" /> Receção HACCP
       </legend>
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          label={`Temperatura de transporte (°C)${refrigerated ? " — obrigatória" : ""}`}
-          value={state.temperature}
-          onChange={(v) => set({ temperature: v })}
-          inputMode="decimal"
-          placeholder={refrigerated ? `≤ ${REFRIGERATED_MAX_TEMP}` : "opcional"}
-          hint={refrigerated ? `Produto refrigerado: limite ${REFRIGERATED_MAX_TEMP}°C` : undefined}
-        />
+        <div className="space-y-2">
+          <TextField
+            label={`Temperatura de transporte (°C)${refrigerated ? " — obrigatória" : ""}`}
+            value={state.temperature}
+            onChange={(v) => set({ temperature: v, tempUnknown: false })}
+            inputMode="decimal"
+            placeholder={refrigerated ? `≤ ${REFRIGERATED_MAX_TEMP}` : "opcional"}
+            hint={refrigerated ? `Produto refrigerado: limite ${REFRIGERATED_MAX_TEMP}°C` : undefined}
+            disabled={state.tempUnknown}
+          />
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={state.tempUnknown}
+              onChange={(e) => set({ tempUnknown: e.target.checked, temperature: e.target.checked ? "" : state.temperature })}
+              className="size-5 accent-primary"
+            />
+            Sem informação de temperatura (ex.: compra direta / transporte próprio)
+          </label>
+        </div>
         <NativeSelect
           label="Estado da embalagem"
           value={state.packaging}
