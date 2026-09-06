@@ -38,6 +38,8 @@ type FormState = {
   last_price: string;
   vat_rate: string;
   active: boolean;
+  barcode: string;
+  photo_path: string | null;
 };
 
 const empty = (warehouseId: string): FormState => ({
@@ -56,6 +58,8 @@ const empty = (warehouseId: string): FormState => ({
   last_price: "",
   vat_rate: "23",
   active: true,
+  barcode: "",
+  photo_path: null,
 });
 
 function ProductsPage() {
@@ -91,6 +95,7 @@ function ProductsPage() {
         last_price: f.last_price.trim() ? toNum(f.last_price) : null,
         vat_rate: Math.min(100, Math.max(0, toNum(f.vat_rate, 23))),
         active: f.active,
+        barcode: f.barcode.trim() || null,
       };
       if (!payload.name) throw new Error("Indique o nome do produto");
       const res = f.id
@@ -124,6 +129,8 @@ function ProductsPage() {
       last_price: p.last_price == null ? "" : String(p.last_price),
       vat_rate: String(p.vat_rate ?? 23),
       active: p.active,
+      barcode: p.barcode ?? "",
+      photo_path: p.photo_path ?? null,
     });
 
   const exportCsv = () =>
