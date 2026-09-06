@@ -472,6 +472,103 @@ export type Database = {
           },
         ]
       }
+      inventory_count_lines: {
+        Row: {
+          count_id: string
+          counted: number | null
+          created_at: string
+          difference: number | null
+          id: string
+          product_id: string
+          theoretical: number
+        }
+        Insert: {
+          count_id: string
+          counted?: number | null
+          created_at?: string
+          difference?: number | null
+          id?: string
+          product_id: string
+          theoretical: number
+        }
+        Update: {
+          count_id?: string
+          counted?: number | null
+          created_at?: string
+          difference?: number | null
+          id?: string
+          product_id?: string
+          theoretical?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inventory_count_lines_count_id_fkey"
+            columns: ["count_id"]
+            isOneToOne: false
+            referencedRelation: "inventory_counts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inventory_count_lines_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "product_stock"
+            referencedColumns: ["product_id"]
+          },
+          {
+            foreignKeyName: "inventory_count_lines_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      inventory_counts: {
+        Row: {
+          closed_at: string | null
+          created_at: string
+          id: string
+          note: string | null
+          staff_id: string
+          started_at: string
+          warehouse_id: string
+        }
+        Insert: {
+          closed_at?: string | null
+          created_at?: string
+          id?: string
+          note?: string | null
+          staff_id: string
+          started_at?: string
+          warehouse_id: string
+        }
+        Update: {
+          closed_at?: string | null
+          created_at?: string
+          id?: string
+          note?: string | null
+          staff_id?: string
+          started_at?: string
+          warehouse_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inventory_counts_staff_id_fkey"
+            columns: ["staff_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inventory_counts_warehouse_id_fkey"
+            columns: ["warehouse_id"]
+            isOneToOne: false
+            referencedRelation: "warehouses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       invoice_items: {
         Row: {
           created_at: string
@@ -633,6 +730,7 @@ export type Database = {
       products: {
         Row: {
           active: boolean
+          barcode: string | null
           category_id: string | null
           consumption_unit: string
           created_at: string
@@ -640,6 +738,7 @@ export type Database = {
           last_price: number | null
           min_stock: number
           name: string
+          photo_path: string | null
           purchase_to_stock: number
           purchase_unit: string
           refrigerated: boolean
@@ -653,6 +752,7 @@ export type Database = {
         }
         Insert: {
           active?: boolean
+          barcode?: string | null
           category_id?: string | null
           consumption_unit?: string
           created_at?: string
@@ -660,6 +760,7 @@ export type Database = {
           last_price?: number | null
           min_stock?: number
           name: string
+          photo_path?: string | null
           purchase_to_stock?: number
           purchase_unit?: string
           refrigerated?: boolean
@@ -673,6 +774,7 @@ export type Database = {
         }
         Update: {
           active?: boolean
+          barcode?: string | null
           category_id?: string | null
           consumption_unit?: string
           created_at?: string
@@ -680,6 +782,7 @@ export type Database = {
           last_price?: number | null
           min_stock?: number
           name?: string
+          photo_path?: string | null
           purchase_to_stock?: number
           purchase_unit?: string
           refrigerated?: boolean
