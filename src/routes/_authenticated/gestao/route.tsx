@@ -14,6 +14,7 @@ import {
   SprayCan,
   BarChart3,
   ShoppingBasket,
+  ClipboardCheck,
 } from "lucide-react";
 import { AppShell } from "@/components/app/AppShell";
 import { hasRole } from "@/lib/auth-client";
@@ -37,6 +38,7 @@ const NAV = [
   { to: "/gestao/temperaturas", label: "Temperaturas", icon: Thermometer },
   { to: "/gestao/limpezas", label: "Limpezas", icon: SprayCan },
   { to: "/gestao/movimentos", label: "Movimentos", icon: History },
+  { to: "/gestao/inventario", label: "Inventário", icon: ClipboardCheck },
   { to: "/gestao/relatorios", label: "Relatórios", icon: BarChart3 },
   { to: "/gestao/contabilidade", label: "Compras", icon: ShoppingBasket },
   { to: "/gestao/utentes", label: "Utentes", icon: Users },
