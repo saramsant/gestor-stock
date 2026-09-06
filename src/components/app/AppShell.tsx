@@ -1,10 +1,45 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, type ReactNode } from "react";
-import { ArrowLeft, LogOut, UserRound } from "lucide-react";
+import { ArrowLeft, CloudOff, LogOut, RefreshCw, UserRound } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { IDLE_TIMEOUT_MS, ROLE_LABELS, signOutEverywhere, type Me } from "@/lib/auth-client";
+import { useOfflineQueue } from "@/lib/offline";
 import { cn } from "@/lib/utils";
+
+function OfflineBanner({ wide }: { wide?: boolean | undefined }) {
+  const { pending, online, busy, syncNow } = useOfflineQueue();
+  const queryClient = useQueryClient();
+  if (online && pending.length === 0) return null;
+
+  const handleSync = async () => {
+    const r = await syncNow();
+    if (r.sent > 0) {
+      toast.success(`${r.sent} registo(s) enviado(s)`);
+      queryClient.invalidateQueries();
+    }
+    if (r.failed > 0) toast.warning("Ainda sem ligação — tente mais tarde.");
+    if (r.discarded > 0) toast.error(`${r.discarded} registo(s) rejeitado(s) pelo servidor`);
+  };
+
+  return (
+    <div className={cn("border-b", online ? "bg-accent/15" : "bg-destructive/10")}>
+      <div className={cn("mx-auto flex min-h-12 items-center gap-3 px-4 py-2 text-sm", wide ? "max-w-7xl" : "max-w-3xl")}>
+        <CloudOff className="size-5 shrink-0" />
+        <p className="flex-1 font-semibold">
+          {online ? `${pending.length} registo(s) por enviar.` : "Sem ligação à rede. Os registos ficam guardados neste aparelho e serão enviados quando voltar a ligação."}
+          {!online && pending.length > 0 ? ` (${pending.length} em espera)` : ""}
+        </p>
+        {online ? (
+          <Button size="sm" variant="outline" className="h-10 gap-2" onClick={handleSync} disabled={busy}>
+            <RefreshCw className={cn("size-4", busy && "animate-spin")} /> Enviar agora
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
 
 export function useIdleLogout(enabled = true) {
   const queryClient = useQueryClient();
@@ -85,6 +120,7 @@ export function AppShell({
           </Button>
         </div>
       </header>
+      <OfflineBanner wide={wide} />
       <main className={cn("mx-auto w-full flex-1 px-4 py-5", wide ? "max-w-7xl" : "max-w-3xl")}>{children}</main>
     </div>
   );

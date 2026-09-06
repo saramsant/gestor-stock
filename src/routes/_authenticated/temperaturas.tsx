@@ -1,5 +1,4 @@
 import { createFileRoute, getRouteApi, redirect } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -9,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { AppShell } from "@/components/app/AppShell";
 import { hasRole } from "@/lib/auth-client";
 import { equipmentQuery, startOfTodayIso, temperaturesQuery, type Equipment, type TemperatureRow } from "@/lib/queries";
-import { recordTemperature } from "@/lib/haccp.functions";
+import { submitOrQueue } from "@/lib/offline";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -87,7 +86,6 @@ function EquipmentCard({
   const [value, setValue] = useState<string>(() => String((min + max) / 2));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const save = useServerFn(recordTemperature);
   const queryClient = useQueryClient();
 
   const num = Number(value.replace(",", "."));
@@ -100,10 +98,17 @@ function EquipmentCard({
     if (!valid) return;
     setBusy(true);
     try {
-      const res = await save({ data: { equipmentId: equipment.id, temperature: num, note: note.trim() || null } });
-      await queryClient.invalidateQueries({ queryKey: ["temperatures"] });
-      await queryClient.invalidateQueries({ queryKey: ["haccp"] });
-      if (res.inRange) toast.success(`${equipment.name}: ${num}°C registado`);
+      const { queued } = await submitOrQueue({
+        kind: "temperature",
+        label: `Temperatura: ${equipment.name} ${num}°C`,
+        payload: { equipmentId: equipment.id, temperature: num, note: note.trim() || null },
+      });
+      if (queued) toast.info("Sem rede — a temperatura ficou guardada e será enviada automaticamente.");
+      else {
+        await queryClient.invalidateQueries({ queryKey: ["temperatures"] });
+        await queryClient.invalidateQueries({ queryKey: ["haccp"] });
+      }
+      if (!outOfRange) toast.success(`${equipment.name}: ${num}°C registado`);
       else toast.warning(`${equipment.name}: ${num}°C fora dos limites. Não conformidade registada — avise o responsável.`, { duration: 8000 });
       setNote("");
       onSaved();

@@ -1,5 +1,4 @@
 import { createFileRoute, getRouteApi, redirect } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
@@ -10,7 +9,7 @@ import { AppShell } from "@/components/app/AppShell";
 import { BigTile, StepHeader, SuccessScreen } from "@/components/app/exit-ui";
 import { hasRole } from "@/lib/auth-client";
 import { cleaningLogsQuery, cleaningTasksQuery, startOfTodayIso, zonesQuery, type Zone } from "@/lib/queries";
-import { recordCleaning } from "@/lib/haccp.functions";
+import { submitOrQueue } from "@/lib/offline";
 import { formatDateTime } from "@/lib/format";
 import { FREQ_LABEL } from "@/lib/haccp";
 import { cn } from "@/lib/utils";
@@ -41,7 +40,6 @@ function CleaningChecklistPage() {
   const zones = useQuery(zonesQuery());
   const tasks = useQuery(cleaningTasksQuery());
   const todayLogs = useQuery(cleaningLogsQuery(startOfTodayIso()));
-  const submit = useServerFn(recordCleaning);
   const queryClient = useQueryClient();
 
   const reset = useCallback(() => {
@@ -66,9 +64,14 @@ function CleaningChecklistPage() {
     if (!zone || selected.size === 0) return;
     setBusy(true);
     try {
-      const res = await submit({ data: { taskIds: [...selected], zoneId: zone.id, note: note.trim() || null } });
-      await queryClient.invalidateQueries({ queryKey: ["cleaning"] });
-      setSavedCount(res.count);
+      const { queued } = await submitOrQueue({
+        kind: "cleaning",
+        label: `Limpeza: ${zone.name} (${selected.size} tarefas)`,
+        payload: { taskIds: [...selected], zoneId: zone.id, note: note.trim() || null },
+      });
+      if (queued) toast.info("Sem rede — o registo ficou guardado e será enviado automaticamente.");
+      else await queryClient.invalidateQueries({ queryKey: ["cleaning"] });
+      setSavedCount(selected.size);
       setStep("done");
     } catch (e) {
       console.error(e);

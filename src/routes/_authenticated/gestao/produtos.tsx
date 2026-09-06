@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
-import { Pencil, Plus } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { Camera, Image as ImageIcon, Pencil, Plus } from "lucide-react";
+import { getProductPhotoUrl, removeProductPhoto, uploadProductPhoto } from "@/lib/product-photos.functions";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -36,6 +38,8 @@ type FormState = {
   last_price: string;
   vat_rate: string;
   active: boolean;
+  barcode: string;
+  photo_path: string | null;
 };
 
 const empty = (warehouseId: string): FormState => ({
@@ -54,6 +58,8 @@ const empty = (warehouseId: string): FormState => ({
   last_price: "",
   vat_rate: "23",
   active: true,
+  barcode: "",
+  photo_path: null,
 });
 
 function ProductsPage() {
@@ -89,6 +95,7 @@ function ProductsPage() {
         last_price: f.last_price.trim() ? toNum(f.last_price) : null,
         vat_rate: Math.min(100, Math.max(0, toNum(f.vat_rate, 23))),
         active: f.active,
+        barcode: f.barcode.trim() || null,
       };
       if (!payload.name) throw new Error("Indique o nome do produto");
       const res = f.id
@@ -122,6 +129,8 @@ function ProductsPage() {
       last_price: p.last_price == null ? "" : String(p.last_price),
       vat_rate: String(p.vat_rate ?? 23),
       active: p.active,
+      barcode: p.barcode ?? "",
+      photo_path: p.photo_path ?? null,
     });
 
   const exportCsv = () =>
@@ -272,6 +281,8 @@ function ProductsPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <TextField label="Último preço por unidade de stock (€)" value={form.last_price} onChange={(v) => setForm({ ...form, last_price: v })} inputMode="decimal" placeholder="0,00" />
                 <NativeSelect label="Taxa de IVA (contabilidade)" value={form.vat_rate} onChange={(v) => setForm({ ...form, vat_rate: v })} options={[{ value: "6", label: "6% (reduzida)" }, { value: "13", label: "13% (intermédia)" }, { value: "23", label: "23% (normal)" }, { value: "0", label: "0% (isento)" }]} />
+                <TextField label="Código de barras" hint="Opcional — pode ler com o leitor ou câmara" value={form.barcode} onChange={(v) => setForm({ ...form, barcode: v })} inputMode="numeric" placeholder="ex.: 5601234567890" />
+                {form.id ? <PhotoField productId={form.id} photoPath={form.photo_path} onChanged={(p) => setForm({ ...form, photo_path: p })} /> : null}
                 <Field label="Características">
                   <div className="flex flex-wrap gap-4 pt-2">
                     <CheckRow label="Exige lote" checked={form.requires_lot} onChange={(v) => setForm({ ...form, requires_lot: v })} />
@@ -307,5 +318,80 @@ function CheckRow({ label, checked, onChange }: { label: string; checked: boolea
         {label}
       </Label>
     </div>
+  );
+}
+
+function fileToBase64(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1] ?? "");
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(file);
+  });
+}
+
+function PhotoField({ productId, photoPath, onChanged }: { productId: string; photoPath: string | null; onChanged: (p: string | null) => void }) {
+  const queryClient = useQueryClient();
+  const upload = useServerFn(uploadProductPhoto);
+  const remove = useServerFn(removeProductPhoto);
+  const getUrl = useServerFn(getProductPhotoUrl);
+  const [busy, setBusy] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const url = useQuery({
+    queryKey: ["product-photo", photoPath],
+    queryFn: () => getUrl({ data: { path: photoPath! } }),
+    enabled: !!photoPath,
+    staleTime: 50 * 60 * 1000,
+  });
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const r = await upload({ data: { productId, fileBase64: await fileToBase64(file), contentType: file.type } });
+      onChanged(r.path);
+      queryClient.invalidateQueries({ queryKey: ["products"] });
+      toast.success("Foto guardada");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Erro ao carregar a foto");
+    } finally {
+      setBusy(false);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  };
+
+  const onRemove = async () => {
+    setBusy(true);
+    try {
+      await remove({ data: { productId } });
+      onChanged(null);
+      queryClient.invalidateQueries({ queryKey: ["products"] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Erro ao remover a foto");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Field label="Foto do produto">
+      <div className="flex items-center gap-3">
+        <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-secondary/40">
+          {photoPath && url.data?.url ? <img src={url.data.url} alt="Foto do produto" className="size-full object-cover" /> : <ImageIcon className="size-8 text-muted-foreground" />}
+        </div>
+        <div className="flex flex-col gap-2">
+          <input ref={inputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
+          <Button type="button" variant="outline" className="h-10" disabled={busy} onClick={() => inputRef.current?.click()}>
+            <Camera className="!size-4" /> {photoPath ? "Substituir" : "Tirar / escolher foto"}
+          </Button>
+          {photoPath ? (
+            <Button type="button" variant="ghost" className="h-10 text-destructive" disabled={busy} onClick={() => void onRemove()}>
+              Remover foto
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </Field>
   );
 }

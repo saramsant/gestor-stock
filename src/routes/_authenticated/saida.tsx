@@ -1,5 +1,4 @@
 import { createFileRoute, getRouteApi, redirect } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -18,7 +17,7 @@ import {
 } from "@/components/app/exit-ui";
 import { hasRole } from "@/lib/auth-client";
 import { productsQuery, residentsQuery, type ProductWithStock, type Resident } from "@/lib/queries";
-import { registerExits } from "@/lib/stock.functions";
+import { submitOrQueue } from "@/lib/offline";
 
 export const Route = createFileRoute("/_authenticated/saida")({
   head: () => ({ meta: [{ title: "Saída para utente — Gestão de Stocks" }] }),
@@ -45,7 +44,6 @@ function ResidentExitPage() {
 
   const residents = useQuery(residentsQuery());
   const products = useQuery(productsQuery({ warehouseCode: "higiene" }));
-  const submit = useServerFn(registerExits);
   const queryClient = useQueryClient();
 
   const filteredResidents = useMemo(() => {
@@ -67,9 +65,16 @@ function ResidentExitPage() {
     if (!resident || !product || qty <= 0) return;
     setBusy(true);
     try {
-      await submit({ data: { items: [{ productId: product.id, quantity: qty }], residentId: resident.id } });
-      await queryClient.invalidateQueries({ queryKey: ["products"] });
-      await queryClient.invalidateQueries({ queryKey: ["movements"] });
+      const { queued } = await submitOrQueue({
+        kind: "exit",
+        label: `Saída: ${product.name} × ${qty} → ${resident.name}`,
+        payload: { items: [{ productId: product.id, quantity: qty }], residentId: resident.id },
+      });
+      if (queued) toast.info("Sem rede — a saída ficou guardada e será enviada automaticamente.");
+      else {
+        await queryClient.invalidateQueries({ queryKey: ["products"] });
+        await queryClient.invalidateQueries({ queryKey: ["movements"] });
+      }
       setStep("done");
     } catch (e) {
       console.error(e);
