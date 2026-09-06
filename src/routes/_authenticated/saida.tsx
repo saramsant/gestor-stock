@@ -67,9 +67,16 @@ function ResidentExitPage() {
     if (!resident || !product || qty <= 0) return;
     setBusy(true);
     try {
-      await submit({ data: { items: [{ productId: product.id, quantity: qty }], residentId: resident.id } });
-      await queryClient.invalidateQueries({ queryKey: ["products"] });
-      await queryClient.invalidateQueries({ queryKey: ["movements"] });
+      const { queued } = await submitOrQueue({
+        kind: "exit",
+        label: `Saída: ${product.name} × ${qty} → ${resident.name}`,
+        payload: { items: [{ productId: product.id, quantity: qty }], residentId: resident.id },
+      });
+      if (queued) toast.info("Sem rede — a saída ficou guardada e será enviada automaticamente.");
+      else {
+        await queryClient.invalidateQueries({ queryKey: ["products"] });
+        await queryClient.invalidateQueries({ queryKey: ["movements"] });
+      }
       setStep("done");
     } catch (e) {
       console.error(e);

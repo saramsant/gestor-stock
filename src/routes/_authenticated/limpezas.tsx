@@ -66,9 +66,14 @@ function CleaningChecklistPage() {
     if (!zone || selected.size === 0) return;
     setBusy(true);
     try {
-      const res = await submit({ data: { taskIds: [...selected], zoneId: zone.id, note: note.trim() || null } });
-      await queryClient.invalidateQueries({ queryKey: ["cleaning"] });
-      setSavedCount(res.count);
+      const { queued } = await submitOrQueue({
+        kind: "cleaning",
+        label: `Limpeza: ${zone.name} (${selected.size} tarefas)`,
+        payload: { taskIds: [...selected], zoneId: zone.id, note: note.trim() || null },
+      });
+      if (queued) toast.info("Sem rede — o registo ficou guardado e será enviado automaticamente.");
+      else await queryClient.invalidateQueries({ queryKey: ["cleaning"] });
+      setSavedCount(selected.size);
       setStep("done");
     } catch (e) {
       console.error(e);

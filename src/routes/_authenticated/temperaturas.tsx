@@ -100,10 +100,17 @@ function EquipmentCard({
     if (!valid) return;
     setBusy(true);
     try {
-      const res = await save({ data: { equipmentId: equipment.id, temperature: num, note: note.trim() || null } });
-      await queryClient.invalidateQueries({ queryKey: ["temperatures"] });
-      await queryClient.invalidateQueries({ queryKey: ["haccp"] });
-      if (res.inRange) toast.success(`${equipment.name}: ${num}°C registado`);
+      const { queued } = await submitOrQueue({
+        kind: "temperature",
+        label: `Temperatura: ${equipment.name} ${num}°C`,
+        payload: { equipmentId: equipment.id, temperature: num, note: note.trim() || null },
+      });
+      if (queued) toast.info("Sem rede — a temperatura ficou guardada e será enviada automaticamente.");
+      else {
+        await queryClient.invalidateQueries({ queryKey: ["temperatures"] });
+        await queryClient.invalidateQueries({ queryKey: ["haccp"] });
+      }
+      if (!outOfRange) toast.success(`${equipment.name}: ${num}°C registado`);
       else toast.warning(`${equipment.name}: ${num}°C fora dos limites. Não conformidade registada — avise o responsável.`, { duration: 8000 });
       setNote("");
       onSaved();
