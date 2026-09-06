@@ -34,6 +34,7 @@ type FormState = {
   requires_expiry: boolean;
   refrigerated: boolean;
   last_price: string;
+  vat_rate: string;
   active: boolean;
 };
 
@@ -51,6 +52,7 @@ const empty = (warehouseId: string): FormState => ({
   requires_expiry: false,
   refrigerated: false,
   last_price: "",
+  vat_rate: "23",
   active: true,
 });
 
@@ -85,6 +87,7 @@ function ProductsPage() {
         requires_expiry: f.requires_expiry,
         refrigerated: f.refrigerated,
         last_price: f.last_price.trim() ? toNum(f.last_price) : null,
+        vat_rate: Math.min(100, Math.max(0, toNum(f.vat_rate, 23))),
         active: f.active,
       };
       if (!payload.name) throw new Error("Indique o nome do produto");
@@ -117,6 +120,7 @@ function ProductsPage() {
       requires_expiry: p.requires_expiry,
       refrigerated: p.refrigerated,
       last_price: p.last_price == null ? "" : String(p.last_price),
+      vat_rate: String(p.vat_rate ?? 23),
       active: p.active,
     });
 
@@ -267,6 +271,7 @@ function ProductsPage() {
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <TextField label="Último preço por unidade de stock (€)" value={form.last_price} onChange={(v) => setForm({ ...form, last_price: v })} inputMode="decimal" placeholder="0,00" />
+                <NativeSelect label="Taxa de IVA (contabilidade)" value={form.vat_rate} onChange={(v) => setForm({ ...form, vat_rate: v })} options={[{ value: "6", label: "6% (reduzida)" }, { value: "13", label: "13% (intermédia)" }, { value: "23", label: "23% (normal)" }, { value: "0", label: "0% (isento)" }]} />
                 <Field label="Características">
                   <div className="flex flex-wrap gap-4 pt-2">
                     <CheckRow label="Exige lote" checked={form.requires_lot} onChange={(v) => setForm({ ...form, requires_lot: v })} />
