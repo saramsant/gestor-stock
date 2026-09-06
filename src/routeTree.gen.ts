@@ -27,6 +27,7 @@ import { Route as AuthenticatedGestaoFaturasRouteImport } from './routes/_authen
 import { Route as AuthenticatedGestaoFornecedoresRouteImport } from './routes/_authenticated/gestao/fornecedores'
 import { Route as AuthenticatedGestaoFuncionariosRouteImport } from './routes/_authenticated/gestao/funcionarios'
 import { Route as AuthenticatedGestaoHaccpRouteImport } from './routes/_authenticated/gestao/haccp'
+import { Route as AuthenticatedGestaoLimpezasRouteImport } from './routes/_authenticated/gestao/limpezas'
 import { Route as AuthenticatedGestaoMovimentosRouteImport } from './routes/_authenticated/gestao/movimentos'
 import { Route as AuthenticatedGestaoProdutosRouteImport } from './routes/_authenticated/gestao/produtos'
 import { Route as AuthenticatedGestaoTemperaturasRouteImport } from './routes/_authenticated/gestao/temperaturas'
@@ -130,6 +131,12 @@ const AuthenticatedGestaoHaccpRoute =
     path: '/haccp',
     getParentRoute: () => AuthenticatedGestaoRouteRoute,
   } as any)
+const AuthenticatedGestaoLimpezasRoute =
+  AuthenticatedGestaoLimpezasRouteImport.update({
+    id: '/limpezas',
+    path: '/limpezas',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
 const AuthenticatedGestaoMovimentosRoute =
   AuthenticatedGestaoMovimentosRouteImport.update({
     id: '/movimentos',
@@ -172,6 +179,7 @@ export interface FileRoutesByFullPath {
   '/gestao/fornecedores': typeof AuthenticatedGestaoFornecedoresRoute
   '/gestao/funcionarios': typeof AuthenticatedGestaoFuncionariosRoute
   '/gestao/haccp': typeof AuthenticatedGestaoHaccpRoute
+  '/gestao/limpezas': typeof AuthenticatedGestaoLimpezasRoute
   '/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
   '/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
   '/gestao/temperaturas': typeof AuthenticatedGestaoTemperaturasRoute
@@ -194,6 +202,7 @@ export interface FileRoutesByTo {
   '/gestao/fornecedores': typeof AuthenticatedGestaoFornecedoresRoute
   '/gestao/funcionarios': typeof AuthenticatedGestaoFuncionariosRoute
   '/gestao/haccp': typeof AuthenticatedGestaoHaccpRoute
+  '/gestao/limpezas': typeof AuthenticatedGestaoLimpezasRoute
   '/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
   '/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
   '/gestao/temperaturas': typeof AuthenticatedGestaoTemperaturasRoute
@@ -219,6 +228,7 @@ export interface FileRoutesById {
   '/_authenticated/gestao/fornecedores': typeof AuthenticatedGestaoFornecedoresRoute
   '/_authenticated/gestao/funcionarios': typeof AuthenticatedGestaoFuncionariosRoute
   '/_authenticated/gestao/haccp': typeof AuthenticatedGestaoHaccpRoute
+  '/_authenticated/gestao/limpezas': typeof AuthenticatedGestaoLimpezasRoute
   '/_authenticated/gestao/movimentos': typeof AuthenticatedGestaoMovimentosRoute
   '/_authenticated/gestao/produtos': typeof AuthenticatedGestaoProdutosRoute
   '/_authenticated/gestao/temperaturas': typeof AuthenticatedGestaoTemperaturasRoute
@@ -244,6 +254,7 @@ export interface FileRouteTypes {
     | '/gestao/fornecedores'
     | '/gestao/funcionarios'
     | '/gestao/haccp'
+    | '/gestao/limpezas'
     | '/gestao/movimentos'
     | '/gestao/produtos'
     | '/gestao/temperaturas'
@@ -266,6 +277,7 @@ export interface FileRouteTypes {
     | '/gestao/fornecedores'
     | '/gestao/funcionarios'
     | '/gestao/haccp'
+    | '/gestao/limpezas'
     | '/gestao/movimentos'
     | '/gestao/produtos'
     | '/gestao/temperaturas'
@@ -290,6 +302,7 @@ export interface FileRouteTypes {
     | '/_authenticated/gestao/fornecedores'
     | '/_authenticated/gestao/funcionarios'
     | '/_authenticated/gestao/haccp'
+    | '/_authenticated/gestao/limpezas'
     | '/_authenticated/gestao/movimentos'
     | '/_authenticated/gestao/produtos'
     | '/_authenticated/gestao/temperaturas'
@@ -431,6 +444,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedGestaoHaccpRouteImport
       parentRoute: typeof AuthenticatedGestaoRouteRoute
     }
+    '/_authenticated/gestao/limpezas': {
+      id: '/_authenticated/gestao/limpezas'
+      path: '/limpezas'
+      fullPath: '/gestao/limpezas'
+      preLoaderRoute: typeof AuthenticatedGestaoLimpezasRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
     '/_authenticated/gestao/movimentos': {
       id: '/_authenticated/gestao/movimentos'
       path: '/movimentos'
@@ -469,6 +489,7 @@ interface AuthenticatedGestaoRouteRouteChildren {
   AuthenticatedGestaoFornecedoresRoute: typeof AuthenticatedGestaoFornecedoresRoute
   AuthenticatedGestaoFuncionariosRoute: typeof AuthenticatedGestaoFuncionariosRoute
   AuthenticatedGestaoHaccpRoute: typeof AuthenticatedGestaoHaccpRoute
+  AuthenticatedGestaoLimpezasRoute: typeof AuthenticatedGestaoLimpezasRoute
   AuthenticatedGestaoMovimentosRoute: typeof AuthenticatedGestaoMovimentosRoute
   AuthenticatedGestaoProdutosRoute: typeof AuthenticatedGestaoProdutosRoute
   AuthenticatedGestaoTemperaturasRoute: typeof AuthenticatedGestaoTemperaturasRoute
@@ -484,6 +505,7 @@ const AuthenticatedGestaoRouteRouteChildren: AuthenticatedGestaoRouteRouteChildr
     AuthenticatedGestaoFornecedoresRoute: AuthenticatedGestaoFornecedoresRoute,
     AuthenticatedGestaoFuncionariosRoute: AuthenticatedGestaoFuncionariosRoute,
     AuthenticatedGestaoHaccpRoute: AuthenticatedGestaoHaccpRoute,
+    AuthenticatedGestaoLimpezasRoute: AuthenticatedGestaoLimpezasRoute,
     AuthenticatedGestaoMovimentosRoute: AuthenticatedGestaoMovimentosRoute,
     AuthenticatedGestaoProdutosRoute: AuthenticatedGestaoProdutosRoute,
     AuthenticatedGestaoTemperaturasRoute: AuthenticatedGestaoTemperaturasRoute,
