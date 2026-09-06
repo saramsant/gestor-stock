@@ -361,7 +361,7 @@ function ExpiryReport({ rows }: { rows: MovementRow[] }) {
     const h = Number(horizon);
     return rows
       .filter((m) => m.type === "entrada" && m.expiry_date)
-      .map((m) => ({ ...m, days: daysUntil(m.expiry_date!) }))
+      .map((m) => ({ ...m, days: daysUntil(m.expiry_date!) ?? Number.POSITIVE_INFINITY }))
       .filter((m) => m.days <= h)
       .sort((a, b) => a.days - b.days);
   }, [rows, horizon]);
