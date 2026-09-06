@@ -293,3 +293,89 @@ export const nonConformitiesQuery = (onlyOpen: boolean) =>
       return (data ?? []) as unknown as NonConformityRow[];
     },
   });
+
+// ---- Fase 5: temperaturas e limpeza ----
+export type Equipment = Database["public"]["Tables"]["equipment"]["Row"];
+export type TemperatureReading = Database["public"]["Tables"]["equipment_temperatures"]["Row"];
+export type CleaningTask = Database["public"]["Tables"]["cleaning_tasks"]["Row"];
+export type CleaningLog = Database["public"]["Tables"]["cleaning_logs"]["Row"];
+
+export const equipmentQuery = (includeInactive = false) =>
+  queryOptions({
+    queryKey: ["equipment", includeInactive],
+    queryFn: async () => {
+      let q = supabase.from("equipment").select("*").order("sort_order").order("name");
+      if (!includeInactive) q = q.eq("active", true);
+      const { data, error } = await q;
+      if (error) throw error;
+      return data as Equipment[];
+    },
+  });
+
+export type TemperatureRow = TemperatureReading & {
+  equipment: { name: string; min_temp: number; max_temp: number } | null;
+  staff: { name: string } | null;
+};
+
+/** Leituras de temperatura desde uma data (ISO). */
+export const temperaturesQuery = (sinceIso: string, limit = 500) =>
+  queryOptions({
+    queryKey: ["temperatures", sinceIso, limit],
+    queryFn: async (): Promise<TemperatureRow[]> => {
+      const { data, error } = await supabase
+        .from("equipment_temperatures")
+        .select("*, equipment:equipment(name, min_temp, max_temp), staff:staff(name)")
+        .gte("created_at", sinceIso)
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (error) throw error;
+      return (data ?? []) as unknown as TemperatureRow[];
+    },
+  });
+
+export const cleaningTasksQuery = (includeInactive = false) =>
+  queryOptions({
+    queryKey: ["cleaning", "tasks", includeInactive],
+    queryFn: async () => {
+      let q = supabase.from("cleaning_tasks").select("*").order("sort_order").order("name");
+      if (!includeInactive) q = q.eq("active", true);
+      const { data, error } = await q;
+      if (error) throw error;
+      return data as CleaningTask[];
+    },
+  });
+
+export type CleaningLogRow = CleaningLog & {
+  task: { name: string; frequency: string } | null;
+  zone: { name: string } | null;
+  staff: { name: string } | null;
+};
+
+export const cleaningLogsQuery = (sinceIso: string, limit = 500) =>
+  queryOptions({
+    queryKey: ["cleaning", "logs", sinceIso, limit],
+    queryFn: async (): Promise<CleaningLogRow[]> => {
+      const { data, error } = await supabase
+        .from("cleaning_logs")
+        .select("*, task:cleaning_tasks(name, frequency), zone:zones(name), staff:staff(name)")
+        .gte("created_at", sinceIso)
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (error) throw error;
+      return (data ?? []) as unknown as CleaningLogRow[];
+    },
+  });
+
+/** Início do dia de hoje (hora local) em ISO. */
+export function startOfTodayIso() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.toISOString();
+}
+
+export function daysAgoIso(days: number) {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - days);
+  return d.toISOString();
+}

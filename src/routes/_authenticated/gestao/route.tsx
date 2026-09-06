@@ -10,6 +10,8 @@ import {
   Settings2,
   FileText,
   ShieldCheck,
+  Thermometer,
+  SprayCan,
 } from "lucide-react";
 import { AppShell } from "@/components/app/AppShell";
 import { hasRole } from "@/lib/auth-client";
@@ -30,6 +32,8 @@ const NAV = [
   { to: "/gestao/faturas", label: "Faturas", icon: FileText },
   { to: "/gestao/entrada", label: "Entrada de stock", icon: PackagePlus },
   { to: "/gestao/haccp", label: "Receção HACCP", icon: ShieldCheck },
+  { to: "/gestao/temperaturas", label: "Temperaturas", icon: Thermometer },
+  { to: "/gestao/limpezas", label: "Limpezas", icon: SprayCan },
   { to: "/gestao/movimentos", label: "Movimentos", icon: History },
   { to: "/gestao/utentes", label: "Utentes", icon: Users },
   { to: "/gestao/fornecedores", label: "Fornecedores", icon: Truck },

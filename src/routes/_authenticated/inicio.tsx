@@ -1,5 +1,5 @@
 import { createFileRoute, getRouteApi, Link } from "@tanstack/react-router";
-import { ChefHat, HeartHandshake, SprayCan, Settings2, ChevronRight } from "lucide-react";
+import { ChefHat, HeartHandshake, SprayCan, Settings2, ChevronRight, Thermometer, ClipboardCheck } from "lucide-react";
 import { AppShell } from "@/components/app/AppShell";
 import { hasRole } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
@@ -50,6 +50,22 @@ function HomePage() {
             tone="bg-wh-limpeza"
           />
         ) : null}
+        {canCozinha ? (
+          <HomeCard
+            to="/temperaturas"
+            icon={<Thermometer className="size-8" />}
+            title="Temperaturas"
+            desc="Frigoríficos, câmaras e arcas — registo diário"
+            tone="bg-wh-alimentar"
+          />
+        ) : null}
+        <HomeCard
+          to="/limpezas"
+          icon={<ClipboardCheck className="size-8" />}
+          title="Registo de limpeza"
+          desc="Marcar as tarefas de limpeza feitas por zona"
+          tone="bg-wh-limpeza"
+        />
         {isAdmin ? (
           <HomeCard
             to="/gestao"
@@ -71,7 +87,7 @@ function HomeCard({
   desc,
   tone,
 }: {
-  to: "/saida" | "/cozinha" | "/limpeza" | "/gestao";
+  to: "/saida" | "/cozinha" | "/limpeza" | "/gestao" | "/temperaturas" | "/limpezas";
   icon: React.ReactNode;
   title: string;
   desc: string;

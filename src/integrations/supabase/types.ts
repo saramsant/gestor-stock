@@ -75,11 +75,177 @@ export type Database = {
           },
         ]
       }
+      cleaning_logs: {
+        Row: {
+          created_at: string
+          id: string
+          note: string | null
+          staff_id: string
+          task_id: string
+          zone_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          note?: string | null
+          staff_id: string
+          task_id: string
+          zone_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          note?: string | null
+          staff_id?: string
+          task_id?: string
+          zone_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cleaning_logs_staff_id_fkey"
+            columns: ["staff_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cleaning_logs_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "cleaning_tasks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cleaning_logs_zone_id_fkey"
+            columns: ["zone_id"]
+            isOneToOne: false
+            referencedRelation: "zones"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cleaning_tasks: {
+        Row: {
+          active: boolean
+          created_at: string
+          frequency: string
+          id: string
+          name: string
+          sort_order: number
+          zone_id: string | null
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          frequency?: string
+          id?: string
+          name: string
+          sort_order?: number
+          zone_id?: string | null
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          frequency?: string
+          id?: string
+          name?: string
+          sort_order?: number
+          zone_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cleaning_tasks_zone_id_fkey"
+            columns: ["zone_id"]
+            isOneToOne: false
+            referencedRelation: "zones"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      equipment: {
+        Row: {
+          active: boolean
+          created_at: string
+          id: string
+          location: string | null
+          max_temp: number
+          min_temp: number
+          name: string
+          sort_order: number
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          location?: string | null
+          max_temp?: number
+          min_temp?: number
+          name: string
+          sort_order?: number
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          location?: string | null
+          max_temp?: number
+          min_temp?: number
+          name?: string
+          sort_order?: number
+        }
+        Relationships: []
+      }
+      equipment_temperatures: {
+        Row: {
+          created_at: string
+          equipment_id: string
+          id: string
+          in_range: boolean
+          note: string | null
+          staff_id: string
+          temperature: number
+        }
+        Insert: {
+          created_at?: string
+          equipment_id: string
+          id?: string
+          in_range?: boolean
+          note?: string | null
+          staff_id: string
+          temperature: number
+        }
+        Update: {
+          created_at?: string
+          equipment_id?: string
+          id?: string
+          in_range?: boolean
+          note?: string | null
+          staff_id?: string
+          temperature?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "equipment_temperatures_equipment_id_fkey"
+            columns: ["equipment_id"]
+            isOneToOne: false
+            referencedRelation: "equipment"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "equipment_temperatures_staff_id_fkey"
+            columns: ["staff_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       haccp_non_conformities: {
         Row: {
           corrective_action: string | null
           created_at: string
           description: string
+          equipment_id: string | null
           id: string
           product_id: string | null
           reception_id: string | null
@@ -94,6 +260,7 @@ export type Database = {
           corrective_action?: string | null
           created_at?: string
           description: string
+          equipment_id?: string | null
           id?: string
           product_id?: string | null
           reception_id?: string | null
@@ -108,6 +275,7 @@ export type Database = {
           corrective_action?: string | null
           created_at?: string
           description?: string
+          equipment_id?: string | null
           id?: string
           product_id?: string | null
           reception_id?: string | null
@@ -119,6 +287,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "haccp_non_conformities_equipment_id_fkey"
+            columns: ["equipment_id"]
+            isOneToOne: false
+            referencedRelation: "equipment"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "haccp_non_conformities_product_id_fkey"
             columns: ["product_id"]
