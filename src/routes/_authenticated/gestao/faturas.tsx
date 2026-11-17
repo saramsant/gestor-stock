@@ -16,17 +16,24 @@ import {
   Hash,
   Euro,
   Building2,
+  Plus,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { supabase } from "@/integrations/supabase/client";
+import { isValidNif, normalizeNif } from "@/lib/nif";
 import { PageHeader, TextField, NativeSelect, toNum } from "@/components/app/form";
 import { formatMoney } from "@/lib/format";
 import { formatQty } from "@/components/app/exit-ui";
 import { HaccpBlock, emptyHaccp, haccpToInput } from "@/components/app/HaccpBlock";
 import { evaluateHaccp, type Finding } from "@/lib/haccp";
-import { invoicesQuery, invoiceDetailQuery, productsQuery, suppliersQuery, type InvoiceItemWithProduct, type ProductWithStock, type Supplier } from "@/lib/queries";
-import { uploadInvoice, extractInvoice, confirmInvoice, cancelInvoice } from "@/lib/invoice.functions";
+import { invoicesQuery, invoiceDetailQuery, productsQuery, suppliersQuery, warehousesQuery, type InvoiceItemWithProduct, type ProductWithStock, type Supplier } from "@/lib/queries";
+import { uploadInvoice, extractInvoice, confirmInvoice, cancelInvoice, type ExtractInvoiceResult } from "@/lib/invoice.functions";
 
 const authRoute = getRouteApi("/_authenticated");
 
@@ -47,6 +54,41 @@ const STATUS_VARIANTS: Record<string, "default" | "secondary" | "destructive" | 
   anulada: "outline",
 };
 
+const ACCEPTED_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf"];
+const NEW_SUPPLIER = "__novo__";
+
+type ExtractFn = (opts: { data: { invoiceId: string; pageImages?: string[] } }) => Promise<ExtractInvoiceResult>;
+
+/**
+ * Extrai os dados com IA. Para PDFs, tenta primeiro enviar o PDF tal como está;
+ * se a IA não o aceitar, converte as páginas em imagens no aparelho e tenta de novo.
+ */
+async function extractWithFallback(doExtract: ExtractFn, invoiceId: string, getPdf: () => Promise<ArrayBuffer>) {
+  const first = await doExtract({ data: { invoiceId } });
+  if (first.ok) return first;
+  toast.info("A converter as páginas do PDF em imagens…");
+  const { pdfToJpegPages } = await import("@/lib/pdf-pages");
+  const pages = await pdfToJpegPages(await getPdf());
+  if (!pages.length) throw new Error("O PDF não tem páginas legíveis");
+  const second = await doExtract({ data: { invoiceId, pageImages: pages } });
+  if (!second.ok) throw new Error(second.reason);
+  return second;
+}
+
+function reportExtraction(res: Extract<ExtractInvoiceResult, { ok: true }>) {
+  toast.success(`Dados extraídos: ${res.itemCount} linha(s)`);
+  if (res.duplicateOf) {
+    toast.warning(
+      `Atenção: possível fatura duplicada — o n.º ${res.duplicateOf.invoiceNumber ?? ""} deste fornecedor já existe (${res.duplicateOf.fileName}, ${STATUS_LABELS[res.duplicateOf.status]?.toLowerCase() ?? res.duplicateOf.status}).`,
+      { duration: 10000 },
+    );
+  }
+}
+
+function errorMessage(err: unknown, fallback: string) {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
 function InvoicesPage() {
   const queryClient = useQueryClient();
   const invoices = useQuery(invoicesQuery);
@@ -63,8 +105,9 @@ function InvoicesPage() {
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      toast.error("Só são aceites imagens (PNG, JPEG, WebP)");
+    if (!ACCEPTED_TYPES.includes(file.type)) {
+      toast.error("Só são aceites PDF ou imagens (PNG, JPEG, WebP)");
+      if (fileRef.current) fileRef.current.value = "";
       return;
     }
     setUploading(true);
@@ -78,18 +121,27 @@ function InvoicesPage() {
         reader.onerror = () => reject(new Error("Erro ao ler ficheiro"));
         reader.readAsDataURL(file);
       });
-      const { invoiceId } = await doUpload({
+      const { invoiceId, duplicateFile } = await doUpload({
         data: { fileName: file.name, contentType: file.type, fileBase64: b64 },
       });
-      toast.success("Fatura carregada. A extrair dados…");
-      await doExtract({ data: { invoiceId } });
-      toast.success("Dados extraídos com sucesso");
+      if (duplicateFile) {
+        toast.warning(`Este ficheiro já foi carregado («${duplicateFile.fileName}», ${STATUS_LABELS[duplicateFile.status]?.toLowerCase() ?? duplicateFile.status}). A abrir essa fatura.`, { duration: 8000 });
+        setSelectedId(invoiceId);
+        return;
+      }
       await queryClient.invalidateQueries({ queryKey: ["invoices"] });
-      await queryClient.invalidateQueries({ queryKey: ["suppliers"] });
+      toast.info("Fatura carregada. A extrair dados…");
+      try {
+        reportExtraction(await extractWithFallback(doExtract, invoiceId, () => file.arrayBuffer()));
+      } catch (err) {
+        console.error(err);
+        toast.error(`Fatura guardada, mas a extração falhou: ${errorMessage(err, "erro desconhecido")}. Pode tentar «Reextrair» ou preencher à mão.`, { duration: 10000 });
+      }
+      await queryClient.invalidateQueries({ queryKey: ["invoices"] });
       setSelectedId(invoiceId);
     } catch (err) {
       console.error(err);
-      toast.error("Erro ao carregar ou extrair fatura");
+      toast.error(errorMessage(err, "Erro ao carregar a fatura"));
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -98,13 +150,13 @@ function InvoicesPage() {
 
   return (
     <div>
-      <PageHeader title="Faturas" description="Carregue fotos de faturas, confira os dados extraídos e confirme as entradas de stock." />
+      <PageHeader title="Faturas" description="Carregue faturas (PDF ou foto), confira os dados extraídos e confirme as entradas de stock." />
 
       <div className="mb-4 flex items-center gap-3">
         <input
           ref={fileRef}
           type="file"
-          accept="image/png,image/jpeg,image/webp"
+          accept="application/pdf,image/png,image/jpeg,image/webp"
           className="hidden"
           onChange={handleFile}
         />
@@ -117,7 +169,7 @@ function InvoicesPage() {
           {uploading ? <Loader2 className="size-5 animate-spin" /> : <Upload className="size-5" />}
           Carregar fatura
         </Button>
-        <p className="text-sm text-muted-foreground">PNG, JPEG ou WebP, até 10 MB</p>
+        <p className="text-sm text-muted-foreground">PDF, PNG, JPEG ou WebP, até 10 MB</p>
       </div>
 
       {!invoices.data?.length ? (
@@ -192,6 +244,9 @@ function InvoiceDetail({
   const items = detail.data?.items ?? [];
 
   const [supplierId, setSupplierId] = useState("");
+  const [newSupplierName, setNewSupplierName] = useState("");
+  const [newSupplierNif, setNewSupplierNif] = useState("");
+  const [creatingFor, setCreatingFor] = useState<InvoiceItemWithProduct | null>(null);
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [invoiceDate, setInvoiceDate] = useState("");
   const [totalAmount, setTotalAmount] = useState("");
@@ -202,15 +257,42 @@ function InvoiceDetail({
   // Sync when invoice detail loads
   useEffect(() => {
     if (!invoice) return;
-    setSupplierId(invoice.supplier_id ?? "");
+    const extracted = (invoice.extracted_json ?? {}) as { supplier_name?: string | null; supplier_nif?: string | null };
+    const extractedName = extracted.supplier_name?.trim() ?? "";
+    setSupplierId(invoice.supplier_id ?? (extractedName ? NEW_SUPPLIER : ""));
+    setNewSupplierName(extractedName);
+    setNewSupplierNif(extracted.supplier_nif?.trim() ?? "");
     setInvoiceNumber(invoice.invoice_number ?? "");
     setInvoiceDate(invoice.invoice_date ?? "");
     setTotalAmount(invoice.total_amount?.toString() ?? "");
-  }, [invoice?.id, invoice?.supplier_id, invoice?.invoice_number, invoice?.invoice_date, invoice?.total_amount]);
+  }, [invoice?.id, invoice?.supplier_id, invoice?.invoice_number, invoice?.invoice_date, invoice?.total_amount, invoice?.updated_at]);
 
   useEffect(() => {
     setEditedItems(items);
   }, [items.map((i) => i.id).join(",")]);
+
+  const isNewSupplier = supplierId === NEW_SUPPLIER;
+  const nifInvalid = isNewSupplier && newSupplierNif.trim() !== "" && !isValidNif(newSupplierNif);
+
+  // Fatura com o mesmo n.º e fornecedor (ou NIF) já carregada.
+  const dupNif = isNewSupplier && newSupplierNif.trim() ? normalizeNif(newSupplierNif) : null;
+  const realSupplierId = supplierId && !isNewSupplier ? supplierId : null;
+  const duplicates = useQuery({
+    queryKey: ["invoice-duplicates", invoiceId, invoiceNumber.trim(), realSupplierId, dupNif],
+    enabled: invoice?.status === "rascunho" && invoiceNumber.trim() !== "",
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("find_duplicate_invoice", {
+        _invoice_id: invoiceId,
+        _invoice_number: invoiceNumber,
+        ...(realSupplierId ? { _supplier_id: realSupplierId } : {}),
+        ...(dupNif ? { _supplier_nif: dupNif } : {}),
+      });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const confirmedDuplicate = duplicates.data?.find((d) => d.status === "confirmada");
+  const draftDuplicate = duplicates.data?.find((d) => d.status === "rascunho");
 
   const isConfirmed = invoice?.status === "confirmada";
   const isCancelled = invoice?.status === "anulada";
@@ -244,15 +326,18 @@ function InvoiceDetail({
   const handleExtract = async () => {
     setExtracting(true);
     try {
-      await doExtract({ data: { invoiceId } });
+      const res = await extractWithFallback(doExtract, invoiceId, async () => {
+        if (!invoice?.file_path) throw new Error("Fatura sem ficheiro");
+        const { data, error } = await supabase.storage.from("invoices").download(invoice.file_path);
+        if (error || !data) throw new Error("Não foi possível descarregar o PDF");
+        return data.arrayBuffer();
+      });
       await queryClient.invalidateQueries({ queryKey: ["invoices", invoiceId] });
       await queryClient.invalidateQueries({ queryKey: ["invoices"] });
-      await queryClient.invalidateQueries({ queryKey: ["suppliers"] });
-      setEditedItems([]); // force resync
-      toast.success("Extração repetida com sucesso");
+      reportExtraction(res);
     } catch (err) {
       console.error(err);
-      toast.error("Erro na extração");
+      toast.error(`Erro na extração: ${errorMessage(err, "erro desconhecido")}`);
     } finally {
       setExtracting(false);
     }
@@ -264,7 +349,8 @@ function InvoiceDetail({
       const res = await doConfirm({
         data: {
           invoiceId,
-          supplierId: supplierId || null,
+          supplierId: realSupplierId,
+          newSupplier: isNewSupplier && newSupplierName.trim() ? { name: newSupplierName.trim(), nif: newSupplierNif.trim() || null } : null,
           invoiceNumber: invoiceNumber || null,
           invoiceDate: invoiceDate || null,
           totalAmount: totalAmount.trim() ? Number(totalAmount.replace(",", ".")) : null,
@@ -283,7 +369,8 @@ function InvoiceDetail({
           haccp: confirmedWithProduct.length > 0 ? haccpToInput(haccp, me.staff.name) : null,
         },
       });
-      toast.success("Fatura confirmada e entradas de stock registadas");
+      toast.success(res.supplierCreated ? `Fatura confirmada. Fornecedor «${newSupplierName.trim()}» criado.` : "Fatura confirmada e entradas de stock registadas");
+      await queryClient.invalidateQueries({ queryKey: ["suppliers"] });
       if (res.findings.length > 0) toast.warning(`${res.findings.length} não conformidade(s) registada(s) em HACCP`);
       await queryClient.invalidateQueries({ queryKey: ["haccp"] });
       await queryClient.invalidateQueries({ queryKey: ["invoices", invoiceId] });
@@ -340,13 +427,47 @@ function InvoiceDetail({
               onChange={setSupplierId}
               disabled={readonly}
               placeholder="—"
-              options={suppliers.filter((s) => s.active).map((s) => ({ value: s.id, label: s.name }))}
+              options={[
+                ...(!readonly ? [{ value: NEW_SUPPLIER, label: newSupplierName ? `Novo: ${newSupplierName}` : "Novo fornecedor…" }] : []),
+                ...suppliers.filter((s) => s.active || s.id === supplierId).map((s) => ({ value: s.id, label: s.name })),
+              ]}
             />
             <TextField label="N.º fatura" value={invoiceNumber} onChange={setInvoiceNumber} disabled={readonly} />
             <TextField label="Data" type="date" value={invoiceDate} onChange={setInvoiceDate} disabled={readonly} />
             <TextField label="Total (€)" value={totalAmount} onChange={setTotalAmount} disabled={readonly} inputMode="decimal" />
           </div>
+
+          {isNewSupplier && !readonly && (
+            <div className="mt-4 grid gap-4 rounded-xl bg-secondary/50 p-3 sm:grid-cols-2">
+              <TextField label="Nome do fornecedor novo" value={newSupplierName} onChange={setNewSupplierName} />
+              <div>
+                <TextField label="NIF" value={newSupplierNif} onChange={setNewSupplierNif} inputMode="numeric" />
+                {nifInvalid ? (
+                  <p className="mt-1 text-sm text-destructive">NIF inválido — confira com a fatura ou deixe em branco.</p>
+                ) : null}
+              </div>
+              <p className="text-sm text-muted-foreground sm:col-span-2">
+                O fornecedor é criado ao confirmar a fatura. Se já existir um fornecedor com este NIF, é esse que fica associado.
+              </p>
+            </div>
+          )}
         </div>
+
+        {!readonly && confirmedDuplicate && (
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">
+            <AlertCircle className="size-5 shrink-0 text-destructive" />
+            <span>
+              <strong>Fatura duplicada.</strong> A fatura {confirmedDuplicate.invoice_number} de {confirmedDuplicate.supplier_name ?? "este fornecedor"} já foi confirmada
+              (ficheiro «{confirmedDuplicate.file_name}»). Não é possível confirmá-la outra vez — anule este rascunho.
+            </span>
+          </div>
+        )}
+        {!readonly && !confirmedDuplicate && draftDuplicate && (
+          <div className="mb-4 flex items-center gap-2 rounded-xl bg-warning/15 p-3 text-sm text-warning-foreground">
+            <AlertCircle className="size-5 shrink-0" />
+            Existe outro rascunho com o mesmo n.º de fatura (ficheiro «{draftDuplicate.file_name}»). Confirme apenas um deles.
+          </div>
+        )}
 
         {unmatched > 0 && !readonly && (
           <div className="mb-4 flex items-center gap-2 rounded-xl bg-warning/15 p-3 text-sm text-warning-foreground">
@@ -391,6 +512,15 @@ function InvoiceDetail({
                           placeholder="Descrição"
                           className="h-10 text-sm"
                         />
+                        {!it.product_id ? (
+                          <Button type="button" variant="outline" size="sm" className="mt-1 h-9 gap-1" onClick={() => setCreatingFor(it)}>
+                            <Plus className="size-4" /> Criar produto
+                          </Button>
+                        ) : it.match_source === "memoria" && items.find((x) => x.id === it.id)?.product_id === it.product_id ? (
+                          <span className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground">
+                            <Sparkles className="size-3.5" /> Como na última fatura deste fornecedor
+                          </span>
+                        ) : null}
                       </>
                     )}
                   </td>
@@ -475,7 +605,7 @@ function InvoiceDetail({
                 type="button"
                 className="h-12 gap-2"
                 onClick={handleConfirm}
-                disabled={confirming || confirmedWithoutProduct || editedItems.every((it) => it.status !== "confirmado") || (confirmedWithProduct.length > 0 && (!haccp.signed || (anyRefrigerated && !haccp.tempUnknown && !haccp.temperature.trim())))}
+                disabled={confirming || confirmedWithoutProduct || !!confirmedDuplicate || nifInvalid || (isNewSupplier && !newSupplierName.trim()) || editedItems.every((it) => it.status !== "confirmado") || (confirmedWithProduct.length > 0 && (!haccp.signed || (anyRefrigerated && !haccp.tempUnknown && !haccp.temperature.trim())))}
               >
                 {confirming ? <Loader2 className="size-5 animate-spin" /> : <Check className="size-5" />}
                 Confirmar entradas
@@ -498,6 +628,122 @@ function InvoiceDetail({
           )}
         </div>
       </div>
+      {creatingFor ? (
+        <CreateProductDialog
+          item={creatingFor}
+          onClose={() => setCreatingFor(null)}
+          onCreated={(productId) => {
+            updateItem(creatingFor.id, { product_id: productId, status: "confirmado" });
+            setCreatingFor(null);
+          }}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/** Cria um produto a partir de uma linha da fatura (nome e unidade de compra pré-preenchidos). */
+function CreateProductDialog({
+  item,
+  onClose,
+  onCreated,
+}: {
+  item: InvoiceItemWithProduct;
+  onClose: () => void;
+  onCreated: (productId: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const warehouses = useQuery(warehousesQuery);
+  const [name, setName] = useState(item.description.trim());
+  const [warehouseId, setWarehouseId] = useState("");
+  const [purchaseUnit, setPurchaseUnit] = useState(item.unit?.trim() || "caixa");
+  const [factor, setFactor] = useState("1");
+  const [stockUnit, setStockUnit] = useState("unidade");
+  const [refrigerated, setRefrigerated] = useState(false);
+  const [requiresLot, setRequiresLot] = useState(false);
+  const [requiresExpiry, setRequiresExpiry] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!warehouseId && warehouses.data?.length) setWarehouseId(warehouses.data[0]!.id);
+  }, [warehouses.data, warehouseId]);
+
+  const save = async () => {
+    if (!name.trim() || !warehouseId) return;
+    setSaving(true);
+    try {
+      const { data, error } = await supabase
+        .from("products")
+        .insert({
+          name: name.trim(),
+          warehouse_id: warehouseId,
+          purchase_unit: purchaseUnit.trim() || "caixa",
+          stock_unit: stockUnit.trim() || "unidade",
+          consumption_unit: stockUnit.trim() || "unidade",
+          purchase_to_stock: Math.max(0.0001, toNum(factor, 1)),
+          refrigerated,
+          requires_lot: requiresLot,
+          requires_expiry: requiresExpiry,
+        })
+        .select("id")
+        .single();
+      if (error) throw error;
+      await queryClient.invalidateQueries({ queryKey: ["products"] });
+      toast.success(`Produto «${name.trim()}» criado`);
+      onCreated(data.id);
+    } catch (err) {
+      toast.error(errorMessage(err, "Erro ao criar produto"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Criar produto</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">Linha da fatura: «{item.description}»</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <TextField label="Nome do produto" value={name} onChange={setName} />
+          </div>
+          <NativeSelect
+            label="Armazém"
+            value={warehouseId}
+            onChange={setWarehouseId}
+            options={(warehouses.data ?? []).map((w) => ({ value: w.id, label: w.name }))}
+          />
+          <TextField label="Unidade de compra" value={purchaseUnit} onChange={setPurchaseUnit} />
+          <TextField label="Unidades de stock por unidade de compra" value={factor} onChange={setFactor} inputMode="decimal" />
+          <TextField label="Unidade de stock" value={stockUnit} onChange={setStockUnit} />
+        </div>
+        <div className="space-y-2">
+          {(
+            [
+              ["Refrigerado", refrigerated, setRefrigerated],
+              ["Exige lote", requiresLot, setRequiresLot],
+              ["Exige validade", requiresExpiry, setRequiresExpiry],
+            ] as const
+          ).map(([label, value, set]) => (
+            <Label key={label} className="flex items-center gap-2 text-base font-normal">
+              <Checkbox checked={value} onCheckedChange={(c) => set(c === true)} />
+              {label}
+            </Label>
+          ))}
+        </div>
+        <p className="text-sm text-muted-foreground">Pode completar o resto (categoria, stock mínimo, foto) em Produtos.</p>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="button" onClick={save} disabled={saving || !name.trim() || !warehouseId}>
+            {saving ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+            Criar e associar
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

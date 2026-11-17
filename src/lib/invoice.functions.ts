@@ -1,10 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { Database } from "@/integrations/supabase/types";
 import { haccpSchema, type Finding } from "@/lib/haccp";
+import { geminiJson, GeminiError, type GeminiPart } from "@/lib/gemini";
 
-const LOVABLE_AI_BASE_URL = "https://ai.gateway.lovable.dev/v1";
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const PDF_TYPE = "application/pdf";
 
 const uploadSchema = z.object({
   fileName: z.string().min(1).max(255),
@@ -14,92 +16,129 @@ const uploadSchema = z.object({
 
 export type InvoiceUploadInput = z.input<typeof uploadSchema>;
 
-async function lovableOpenAIClient() {
-  const apiKey = process.env["LOVABLE_API_KEY"];
-  if (!apiKey) throw new Error("LOVABLE_API_KEY não configurada");
-  const { default: OpenAI } = await import("openai");
-  return new OpenAI({
-    baseURL: LOVABLE_AI_BASE_URL,
-    apiKey,
-    defaultHeaders: {
-      "Lovable-API-Key": apiKey,
-      "X-Lovable-AIG-SDK": "tanstack-ai",
-    },
-  });
+async function sha256Hex(bytes: Uint8Array) {
+  const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Upload a file to the invoices bucket and create an invoice draft record. */
+/**
+ * Guarda o ficheiro (imagem ou PDF) e cria a fatura em rascunho.
+ * Se o mesmo ficheiro já tiver sido carregado (e não anulado), devolve essa fatura.
+ */
 export const uploadInvoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: InvoiceUploadInput) => uploadSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { supabase } = context;
 
-    const { data: staff } = await supabase
-      .from("staff")
-      .select("id")
-      .eq("auth_user_id", context.userId)
-      .maybeSingle();
+    const { data: staff } = await supabase.from("staff").select("id").eq("auth_user_id", context.userId).maybeSingle();
     if (!staff) throw new Error("Funcionário não encontrado");
 
     const fileBytes = Buffer.from(data.fileBase64, "base64");
-    if (fileBytes.length > 10 * 1024 * 1024) throw new Error("Ficheiro demasiado grande (máx. 10 MB)");
+    if (fileBytes.length > MAX_FILE_BYTES) throw new Error("Ficheiro demasiado grande (máx. 10 MB)");
+    if (![...IMAGE_TYPES, PDF_TYPE].includes(data.contentType)) {
+      throw new Error("Tipo de ficheiro não suportado (use PDF, PNG, JPEG ou WebP)");
+    }
 
-    const allowed = ["image/png", "image/jpeg", "image/webp"];
-    if (!allowed.includes(data.contentType)) throw new Error("Tipo de ficheiro não suportado (use PNG, JPEG ou WebP)");
+    const hash = await sha256Hex(fileBytes);
+    const { data: same } = await supabase
+      .from("invoices")
+      .select("id, file_name, status")
+      .eq("file_sha256", hash)
+      .neq("status", "anulada")
+      .limit(1)
+      .maybeSingle();
+    if (same) {
+      return { ok: true as const, invoiceId: same.id, duplicateFile: { fileName: same.file_name, status: same.status } };
+    }
 
-    const ext = data.contentType.split("/")[1];
+    const ext = data.contentType === PDF_TYPE ? "pdf" : data.contentType.split("/")[1];
     const path = `${crypto.randomUUID()}.${ext}`;
-
     const { error: upError } = await supabase.storage.from("invoices").upload(path, fileBytes, {
       contentType: data.contentType,
       upsert: false,
     });
-    if (upError) throw upError;
+    if (upError) throw new Error(`Não foi possível guardar o ficheiro: ${upError.message}`);
 
     const { data: invoice, error } = await supabase
       .from("invoices")
       .insert({
         file_name: data.fileName,
         file_path: path,
+        file_sha256: hash,
         created_by_staff_id: staff.id,
         status: "rascunho",
       })
       .select("id")
       .single();
-    if (error) throw error;
+    if (error) throw new Error(error.message);
 
-    return { ok: true as const, invoiceId: invoice.id, filePath: path };
+    return { ok: true as const, invoiceId: invoice.id, duplicateFile: null };
   });
 
 const extractionSchema = z.object({
   invoiceId: z.string().uuid(),
+  /** Páginas do PDF convertidas em JPEG no aparelho (plano B, se a IA não aceitar o PDF). */
+  pageImages: z.array(z.string().min(1).max(6_000_000)).max(6).optional(),
 });
 
-const extractedItemSchema = z.object({
-  description: z.string(),
-  quantity: z.number().nonnegative(),
-  unit: z.string().optional().nullable(),
-  unit_price: z.number().nonnegative().nullable().optional(),
-  total_price: z.number().nonnegative().nullable().optional(),
-  lot: z.string().nullable().optional(),
-  expiry_date: z.string().nullable().optional(),
-});
+const num = z.preprocess((v) => {
+  if (typeof v === "string") {
+    const n = Number(v.replace(/\s/g, "").replace(",", "."));
+    return Number.isFinite(n) ? n : null;
+  }
+  return v;
+}, z.number().nonnegative().nullable().optional());
+
+const str = z.preprocess((v) => (v == null ? null : String(v)), z.string().nullable().optional());
 
 const extractedInvoiceSchema = z.object({
-  supplier_name: z.string().nullable().optional(),
-  supplier_nif: z.string().nullable().optional(),
-  invoice_number: z.string().nullable().optional(),
-  invoice_date: z.string().nullable().optional(),
-  total_amount: z.number().nonnegative().nullable().optional(),
-  items: z.array(extractedItemSchema).optional().nullable(),
+  supplier_name: str,
+  supplier_nif: str,
+  invoice_number: str,
+  invoice_date: str,
+  total_amount: num,
+  items: z
+    .array(
+      z.object({
+        description: z.preprocess((v) => (v == null ? "" : String(v)), z.string()),
+        quantity: num,
+        unit: str,
+        unit_price: num,
+        total_price: num,
+        lot: str,
+        expiry_date: str,
+      }),
+    )
+    .nullable()
+    .optional(),
 });
 
-/** Download the invoice file and use AI OCR to extract structured data. */
+const EXTRACTION_PROMPT = `Extrai os dados estruturados desta fatura portuguesa (pode ter várias páginas).
+Responde APENAS com JSON válido com esta estrutura:
+{ "supplier_name": string|null, "supplier_nif": string|null, "invoice_number": string|null,
+  "invoice_date": string|null (YYYY-MM-DD), "total_amount": number|null,
+  "items": [{ "description": string, "quantity": number, "unit": string|null, "unit_price": number|null,
+              "total_price": number|null, "lot": string|null, "expiry_date": string|null (YYYY-MM-DD) }] }
+Regras: o fornecedor é quem emite a fatura (não o cliente). O NIF do fornecedor tem 9 dígitos.
+Usa ponto como separador decimal. Preço unitário sem IVA. Não incluas linhas de portes, descontos ou totais.
+Usa null quando não conseguires ler um valor.`;
+
+export type ExtractInvoiceResult =
+  | {
+      ok: true;
+      invoiceId: string;
+      itemCount: number;
+      supplierMatched: boolean;
+      duplicateOf: { id: string; status: string; invoiceNumber: string | null; fileName: string } | null;
+    }
+  | { ok: false; needsPageImages: true; reason: string };
+
+/** Lê a fatura com IA (Gemini) e grava cabeçalho e linhas numa só transação. */
 export const extractInvoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { invoiceId: string }) => extractionSchema.parse(input))
-  .handler(async ({ data, context }) => {
+  .inputValidator((input: z.input<typeof extractionSchema>) => extractionSchema.parse(input))
+  .handler(async ({ data, context }): Promise<ExtractInvoiceResult> => {
     const { supabase } = context;
 
     const { data: invoice, error } = await supabase
@@ -108,123 +147,56 @@ export const extractInvoice = createServerFn({ method: "POST" })
       .eq("id", data.invoiceId)
       .single();
     if (error || !invoice) throw new Error("Fatura não encontrada");
+    if (invoice.status !== "rascunho") throw new Error("Só é possível extrair dados de faturas em rascunho");
     if (!invoice.file_path) throw new Error("Fatura sem ficheiro");
 
-    const { data: fileData, error: dlError } = await supabase.storage.from("invoices").download(invoice.file_path);
-    if (dlError || !fileData) throw new Error("Não foi possível ler o ficheiro da fatura");
+    let files: GeminiPart[];
+    const isPdf = invoice.file_path.toLowerCase().endsWith(".pdf");
+    if (data.pageImages?.length) {
+      files = data.pageImages.map((b64) => ({ mimeType: "image/jpeg", base64: b64 }));
+    } else {
+      const { data: fileData, error: dlError } = await supabase.storage.from("invoices").download(invoice.file_path);
+      if (dlError || !fileData) throw new Error("Não foi possível ler o ficheiro da fatura");
+      const b64 = Buffer.from(new Uint8Array(await fileData.arrayBuffer())).toString("base64");
+      const mimeType = isPdf ? PDF_TYPE : fileData.type && fileData.type !== "application/octet-stream" ? fileData.type : "image/jpeg";
+      files = [{ mimeType, base64: b64 }];
+    }
 
-    const bytes = new Uint8Array(await fileData.arrayBuffer());
-    const b64 = Buffer.from(bytes).toString("base64");
-    const dataUrl = `data:${fileData.type || "image/jpeg"};base64,${b64}`;
-
-    const openai = await lovableOpenAIClient();
-    const response = await openai.chat.completions.create(
-      {
-        model: "google/gemini-2.5-flash-image",
-        messages: [
-          {
-            role: "system",
-            content:
-              "Extrai os dados estruturados desta fatura portuguesa. Responde APENAS em JSON válido, sem markdown, com a seguinte estrutura: { supplier_name: string|null, supplier_nif: string|null, invoice_number: string|null, invoice_date: string|null (formato ISO YYYY-MM-DD), total_amount: number|null, items: [{ description: string, quantity: number, unit: string|null, unit_price: number|null, total_price: number|null, lot: string|null, expiry_date: string|null (YYYY-MM-DD) }] }. Usa null quando não conseguires ler um valor. Para a data, tenta inferir o ano se estiver em formato curto.",
-          },
-          {
-            role: "user",
-            content: [
-              { type: "image_url", image_url: { url: dataUrl, detail: "high" } },
-              { type: "text", text: "Extrai os dados desta fatura." },
-            ],
-          },
-        ],
-        max_tokens: 4000,
-        temperature: 0.1,
-      },
-      { timeout: 30_000 },
-    );
-
-    const raw = response.choices[0]?.message?.content?.trim() ?? "";
     let parsed: z.infer<typeof extractedInvoiceSchema>;
     try {
-      const cleaned = raw.replace(/^```json\s*/i, "").replace(/\s*```$/i, "");
-      parsed = extractedInvoiceSchema.parse(JSON.parse(cleaned));
-    } catch (parseErr) {
-      console.error("OCR parse error", parseErr, raw);
-      throw new Error("Não foi possível interpretar a resposta do OCR");
-    }
-
-    // Upsert supplier if name was found and not already exists
-    let supplierId: string | null = null;
-    if (parsed.supplier_name?.trim()) {
-      const { data: existing } = await supabase
-        .from("suppliers")
-        .select("id")
-        .ilike("name", parsed.supplier_name.trim())
-        .maybeSingle();
-      if (existing) {
-        supplierId = existing.id;
-      } else {
-        const { data: created } = await supabase
-          .from("suppliers")
-          .insert({
-            name: parsed.supplier_name.trim(),
-            nif: parsed.supplier_nif?.trim() || null,
-          })
-          .select("id")
-          .single();
-        if (created) supplierId = created.id;
+      const raw = await geminiJson({ system: EXTRACTION_PROMPT, prompt: "Extrai os dados desta fatura.", files });
+      parsed = extractedInvoiceSchema.parse(raw);
+    } catch (e) {
+      console.error("Extração falhou", e);
+      // Plano B: o PDF não foi aceite/compreendido — o aparelho converte as páginas em imagens.
+      const configError = e instanceof GeminiError && e.message.includes("GEMINI_API_KEY");
+      if (isPdf && !data.pageImages?.length && !configError) {
+        return { ok: false, needsPageImages: true, reason: e instanceof Error ? e.message : String(e) };
       }
+      throw new Error(e instanceof GeminiError ? e.message : "Não foi possível interpretar a resposta da IA");
     }
 
-    const safeDate = (d: string | null | undefined): string | null => {
-      if (!d) return null;
-      const date = new Date(d);
-      if (isNaN(date.getTime())) return null;
-      return date.toISOString().slice(0, 10);
+    const { data: res, error: rpcError } = await supabase.rpc("apply_invoice_extraction", {
+      _invoice_id: invoice.id,
+      _data: JSON.parse(JSON.stringify(parsed)),
+    });
+    if (rpcError) throw new Error(rpcError.message);
+    const r = res as unknown as {
+      itemCount: number;
+      supplierId: string | null;
+      duplicateOf: { id: string; status: string; invoiceNumber: string | null; fileName: string } | null;
     };
-
-    const invoiceUpdate: Database["public"]["Tables"]["invoices"]["Update"] = {
-      supplier_id: supplierId,
-      invoice_number: parsed.invoice_number?.trim() || null,
-      invoice_date: safeDate(parsed.invoice_date),
-      total_amount: parsed.total_amount ?? null,
-      extracted_json: parsed as any,
-    };
-
-    const { error: updError } = await supabase.from("invoices").update(invoiceUpdate).eq("id", invoice.id);
-    if (updError) throw updError;
-
-    const items = (parsed.items ?? []).filter((it) => it.description?.trim());
-    if (items.length > 0) {
-      const { data: products } = await supabase.from("products").select("id, name, purchase_unit, purchase_to_stock").eq("active", true);
-      const productMap = new Map((products ?? []).map((p) => [p.name.toLowerCase(), p]));
-
-      const itemRows = items.map((it) => {
-        const desc = it.description.trim();
-        const match = productMap.get(desc.toLowerCase()) ||
-          [...productMap.entries()].find(([name]) => desc.toLowerCase().includes(name) || name.includes(desc.toLowerCase()))?.[1];
-        return {
-          invoice_id: invoice.id,
-          product_id: match?.id ?? null,
-          description: desc,
-          quantity: it.quantity ?? 1,
-          unit: it.unit?.trim() || it.unit || "unidade",
-          unit_price: it.unit_price ?? null,
-          total_price: it.total_price ?? null,
-          lot: it.lot?.trim() || null,
-          expiry_date: safeDate(it.expiry_date),
-          status: "pendente" as const,
-        };
-      });
-
-      const { error: itemError } = await supabase.from("invoice_items").insert(itemRows);
-      if (itemError) throw itemError;
-    }
-
-    return { ok: true as const, invoiceId: invoice.id, itemCount: items.length };
+    return { ok: true, invoiceId: invoice.id, itemCount: r.itemCount, supplierMatched: !!r.supplierId, duplicateOf: r.duplicateOf };
   });
 
 const confirmSchema = z.object({
   invoiceId: z.string().uuid(),
   supplierId: z.string().uuid().nullable().optional(),
+  /** Fornecedor novo (criado na confirmação, ou reutilizado se já existir com o mesmo NIF). */
+  newSupplier: z
+    .object({ name: z.string().trim().min(1).max(200), nif: z.string().trim().max(20).nullable().optional() })
+    .nullable()
+    .optional(),
   invoiceNumber: z.string().trim().max(100).nullable().optional(),
   invoiceDate: z.string().nullable().optional(),
   totalAmount: z.number().nonnegative().nullable().optional(),
@@ -259,6 +231,7 @@ export const confirmInvoice = createServerFn({ method: "POST" })
       _invoice_id: data.invoiceId,
       _header: {
         supplierId: data.supplierId ?? null,
+        newSupplier: data.supplierId || !data.newSupplier ? null : { name: data.newSupplier.name, nif: data.newSupplier.nif ?? null },
         invoiceNumber: data.invoiceNumber ?? null,
         invoiceDate: data.invoiceDate ?? null,
         totalAmount: data.totalAmount ?? null,
@@ -278,8 +251,8 @@ export const confirmInvoice = createServerFn({ method: "POST" })
       ...(data.haccp ? { _haccp: data.haccp } : {}),
     });
     if (error) throw new Error(error.message);
-    const r = res as unknown as { movementCount: number; findings: Finding[] };
-    return { ok: true as const, movementCount: r.movementCount, findings: r.findings };
+    const r = res as unknown as { movementCount: number; findings: Finding[]; supplierCreated: boolean };
+    return { ok: true as const, movementCount: r.movementCount, findings: r.findings, supplierCreated: r.supplierCreated };
   });
 
 const cancelSchema = z.object({

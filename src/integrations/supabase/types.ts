@@ -609,6 +609,7 @@ export type Database = {
           id: string
           invoice_id: string
           lot: string | null
+          match_source: string | null
           product_id: string | null
           quantity: number
           status: string
@@ -623,6 +624,7 @@ export type Database = {
           id?: string
           invoice_id: string
           lot?: string | null
+          match_source?: string | null
           product_id?: string | null
           quantity?: number
           status?: string
@@ -637,6 +639,7 @@ export type Database = {
           id?: string
           invoice_id?: string
           lot?: string | null
+          match_source?: string | null
           product_id?: string | null
           quantity?: number
           status?: string
@@ -676,6 +679,7 @@ export type Database = {
           extracted_json: Json | null
           file_name: string
           file_path: string | null
+          file_sha256: string | null
           id: string
           invoice_date: string | null
           invoice_number: string | null
@@ -691,6 +695,7 @@ export type Database = {
           extracted_json?: Json | null
           file_name: string
           file_path?: string | null
+          file_sha256?: string | null
           id?: string
           invoice_date?: string | null
           invoice_number?: string | null
@@ -706,6 +711,7 @@ export type Database = {
           extracted_json?: Json | null
           file_name?: string
           file_path?: string | null
+          file_sha256?: string | null
           id?: string
           invoice_date?: string | null
           invoice_number?: string | null
@@ -1056,6 +1062,39 @@ export type Database = {
           },
         ]
       }
+      supplier_product_aliases: {
+        Row: {
+          created_at: string
+          description_norm: string
+          id: string
+          last_used_at: string
+          product_id: string
+          supplier_id: string | null
+          times_used: number
+          unit: string | null
+        }
+        Insert: {
+          created_at?: string
+          description_norm: string
+          id?: string
+          last_used_at?: string
+          product_id: string
+          supplier_id?: string | null
+          times_used?: number
+          unit?: string | null
+        }
+        Update: {
+          created_at?: string
+          description_norm?: string
+          id?: string
+          last_used_at?: string
+          product_id?: string
+          supplier_id?: string | null
+          times_used?: number
+          unit?: string | null
+        }
+        Relationships: []
+      }
       suppliers: {
         Row: {
           active: boolean
@@ -1171,6 +1210,10 @@ export type Database = {
       }
     }
     Functions: {
+      apply_invoice_extraction: {
+        Args: { _data: Json; _invoice_id: string }
+        Returns: Json
+      }
       can_access_warehouse: {
         Args: { _user_id: string; _warehouse_id: string }
         Returns: boolean
@@ -1185,6 +1228,22 @@ export type Database = {
         Returns: Json
       }
       current_staff_id: { Args: never; Returns: string }
+      find_duplicate_invoice: {
+        Args: {
+          _invoice_id: string
+          _invoice_number: string
+          _supplier_id?: string
+          _supplier_nif?: string
+        }
+        Returns: {
+          file_name: string
+          id: string
+          invoice_date: string
+          invoice_number: string
+          status: string
+          supplier_name: string
+        }[]
+      }
       get_product_stock: {
         Args: never
         Returns: {
