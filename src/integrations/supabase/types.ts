@@ -14,6 +14,30 @@ export type Database = {
   }
   public: {
     Tables: {
+      app_settings: {
+        Row: {
+          id: boolean
+          refrigerated_max_temp: number
+          short_expiry_days: number
+          updated_at: string
+          updated_by_staff_id: string | null
+        }
+        Insert: {
+          id?: boolean
+          refrigerated_max_temp?: number
+          short_expiry_days?: number
+          updated_at?: string
+          updated_by_staff_id?: string | null
+        }
+        Update: {
+          id?: boolean
+          refrigerated_max_temp?: number
+          short_expiry_days?: number
+          updated_at?: string
+          updated_by_staff_id?: string | null
+        }
+        Relationships: []
+      }
       access_logs: {
         Row: {
           action: string
@@ -415,6 +439,8 @@ export type Database = {
           lot: string | null
           movement_id: string | null
           note: string | null
+          signature_id: string | null
+          signed_by_staff_id: string | null
           packaging_status: string
           product_id: string
           signed_at: string
@@ -433,6 +459,8 @@ export type Database = {
           lot?: string | null
           movement_id?: string | null
           note?: string | null
+          signature_id?: string | null
+          signed_by_staff_id?: string | null
           packaging_status?: string
           product_id: string
           signed_at?: string
@@ -451,6 +479,8 @@ export type Database = {
           lot?: string | null
           movement_id?: string | null
           note?: string | null
+          signature_id?: string | null
+          signed_by_staff_id?: string | null
           packaging_status?: string
           product_id?: string
           signed_at?: string
@@ -1222,6 +1252,7 @@ export type Database = {
       }
     }
     Functions: {
+      haccp_sign: { Args: { _pin: string }; Returns: string }
       apply_invoice_extraction: {
         Args: { _data: Json; _invoice_id: string }
         Returns: Json

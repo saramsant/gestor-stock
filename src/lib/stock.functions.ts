@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { haccpSchema, type Finding } from "@/lib/haccp";
+import { haccpForDb, haccpSchema, type Finding } from "@/lib/haccp";
 
 const exitSchema = z.object({
   items: z
@@ -62,6 +62,8 @@ export const registerEntry = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: EntryInput) => entrySchema.parse(input))
   .handler(async ({ data, context }) => {
+    if (!data.haccp) throw new Error("Falta a verificação HACCP da receção");
+    const haccp = await haccpForDb(context.supabase, data.haccp);
     const { data: res, error } = await context.supabase.rpc("register_entry", {
       _product_id: data.productId,
       _quantity: data.quantity,
@@ -71,7 +73,7 @@ export const registerEntry = createServerFn({ method: "POST" })
       ...(data.note ? { _note: data.note } : {}),
       ...(data.lot?.trim() ? { _lot: data.lot.trim() } : {}),
       ...(data.expiryDate ? { _expiry: data.expiryDate } : {}),
-      ...(data.haccp ? { _haccp: data.haccp } : {}),
+      _haccp: haccp,
     });
     if (error) throw new Error(error.message);
     const r = res as unknown as { quantityStock: number; findings: Finding[] };

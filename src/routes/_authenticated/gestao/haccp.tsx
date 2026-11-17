@@ -11,7 +11,8 @@ import { PageHeader } from "@/components/app/form";
 import { formatQty } from "@/components/app/exit-ui";
 import { downloadCsv, formatDate, formatDateTime } from "@/lib/format";
 import { NC_TYPE_LABEL, type NcType } from "@/lib/haccp";
-import { nonConformitiesQuery, receptionsQuery, type NonConformityRow } from "@/lib/queries";
+import { fetchNonConformities, nonConformitiesQuery, receptionsQuery, type NonConformityRow } from "@/lib/queries";
+import { NativeSelect, TextField } from "@/components/app/form";
 import { resolveNonConformity } from "@/lib/haccp.functions";
 import { cn } from "@/lib/utils";
 
@@ -31,7 +32,7 @@ function HaccpPage() {
   const exportCsv = () =>
     downloadCsv(
       `haccp-rececoes-${new Date().toISOString().slice(0, 10)}.csv`,
-      ["Data", "Produto", "Fornecedor", "Quantidade", "Unidade", "Lote", "Validade", "Temp. transporte (°C)", "Embalagem", "Conforme", "Não conformidades", "Ação corretiva", "Assinado por"],
+      ["Data", "Produto", "Fornecedor", "Quantidade", "Unidade", "Lote", "Validade", "Temp. transporte (°C)", "Embalagem", "Conforme", "Não conformidades", "Ação corretiva", "Assinado por (PIN)", "Registado por"],
       rows.map((r) => [
         formatDateTime(r.created_at),
         r.product?.name,
@@ -46,6 +47,7 @@ function HaccpPage() {
         r.non_conformities.map((nc) => nc.description).join(" | "),
         r.corrective_action,
         r.signed_by_name,
+        r.staff?.name,
       ]),
     );
 
@@ -60,7 +62,7 @@ function HaccpPage() {
               <Link to="/gestao/entrada">Nova entrada</Link>
             </Button>
             <Button variant="outline" className="h-12 gap-2" onClick={exportCsv} disabled={rows.length === 0}>
-              <Download className="size-5" /> Exportar CSV
+              <Download className="size-5" /> Exportar receções (CSV)
             </Button>
           </>
         }
@@ -71,6 +73,8 @@ function HaccpPage() {
         <Stat label="Conformes" value={rows.filter((r) => r.conform).length} tone="success" />
         <Stat label="Não conformidades abertas" value={openCount} tone={openCount ? "danger" : undefined} />
       </div>
+
+      <NcExport />
 
       <section className="rounded-2xl border bg-card shadow-sm">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
@@ -119,6 +123,7 @@ function HaccpPage() {
                   <th className="px-4 py-2">Embalagem</th>
                   <th className="px-4 py-2">Estado</th>
                   <th className="px-4 py-2">Assinado por</th>
+                  <th className="px-4 py-2">Registado por</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -145,7 +150,8 @@ function HaccpPage() {
                         <Badge variant="destructive">{r.non_conformities.length} NC</Badge>
                       )}
                     </td>
-                    <td className="px-4 py-2 text-muted-foreground">{r.signed_by_name}</td>
+                    <td className="px-4 py-2 font-semibold">{r.signed_by_name}</td>
+                    <td className="px-4 py-2 text-muted-foreground">{r.staff?.name ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -185,7 +191,7 @@ function NcItem({ nc }: { nc: NonConformityRow }) {
       await queryClient.invalidateQueries({ queryKey: ["haccp"] });
     } catch (err) {
       console.error(err);
-      toast.error("Não foi possível resolver");
+      toast.error(err instanceof Error && err.message ? err.message : "Não foi possível resolver");
     } finally {
       setBusy(false);
     }
@@ -196,7 +202,7 @@ function NcItem({ nc }: { nc: NonConformityRow }) {
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={resolved ? "outline" : "destructive"}>{NC_TYPE_LABEL[nc.type as NcType] ?? nc.type}</Badge>
-          <span className="font-semibold">{nc.product?.name ?? "—"}</span>
+          <span className="font-semibold">{nc.product?.name ?? nc.equipment?.name ?? "—"}</span>
           {nc.reception?.supplier?.name ? <span className="text-sm text-muted-foreground">· {nc.reception.supplier.name}</span> : null}
           {nc.reception?.lot ? <span className="text-sm text-muted-foreground">· Lote {nc.reception.lot}</span> : null}
         </div>
@@ -216,5 +222,81 @@ function NcItem({ nc }: { nc: NonConformityRow }) {
         </div>
       )}
     </li>
+  );
+}
+
+const SOURCE_LABEL: Record<string, string> = { rececao: "Receção", temperatura: "Temperatura de equipamento" };
+
+/** Exportação das não conformidades de um período, para auditoria. */
+function NcExport() {
+  const today = new Date().toISOString().slice(0, 10);
+  const monthStart = today.slice(0, 8) + "01";
+  const [from, setFrom] = useState(monthStart);
+  const [to, setTo] = useState(today);
+  const [status, setStatus] = useState<"todas" | "abertas" | "resolvidas">("todas");
+  const [busy, setBusy] = useState(false);
+
+  const run = async () => {
+    if (!from || !to || from > to) {
+      toast.error("Período inválido");
+      return;
+    }
+    setBusy(true);
+    try {
+      const rows = await fetchNonConformities({ from, to, status });
+      if (rows.length === 0) {
+        toast.info("Sem não conformidades nesse período.");
+        return;
+      }
+      downloadCsv(
+        `nao-conformidades-${from}-a-${to}.csv`,
+        ["Data", "Origem", "Tipo", "Descrição", "Produto / equipamento", "Fornecedor", "Lote", "Registada por", "Estado", "Ação corretiva", "Resolvida em", "Resolvida por"],
+        rows.map((nc) => [
+          formatDateTime(nc.created_at),
+          SOURCE_LABEL[nc.source] ?? nc.source,
+          NC_TYPE_LABEL[nc.type as NcType] ?? nc.type,
+          nc.description,
+          nc.product?.name ?? nc.equipment?.name ?? "",
+          nc.reception?.supplier?.name ?? "",
+          nc.reception?.lot ?? "",
+          nc.staff?.name ?? "",
+          nc.resolved_at ? "Resolvida" : "Aberta",
+          nc.corrective_action ?? "",
+          nc.resolved_at ? formatDateTime(nc.resolved_at) : "",
+          nc.resolved_by?.name ?? "",
+        ]),
+      );
+      toast.success(`${rows.length} não conformidade(s) exportada(s)`);
+    } catch (err) {
+      console.error(err);
+      toast.error("Não foi possível exportar");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-2xl border bg-card p-5 shadow-sm">
+      <h2 className="mb-3 flex items-center gap-2 text-lg font-bold">
+        <Download className="size-5 text-primary" /> Exportar não conformidades
+      </h2>
+      <div className="flex flex-wrap items-end gap-3">
+        <TextField label="De" type="date" value={from} onChange={setFrom} />
+        <TextField label="Até" type="date" value={to} onChange={setTo} />
+        <NativeSelect
+          label="Estado"
+          value={status}
+          onChange={(v) => setStatus(v as typeof status)}
+          options={[
+            { value: "todas", label: "Todas" },
+            { value: "abertas", label: "Só abertas" },
+            { value: "resolvidas", label: "Só resolvidas" },
+          ]}
+        />
+        <Button className="h-11 gap-2" onClick={run} disabled={busy}>
+          <Download className="size-5" /> Exportar CSV
+        </Button>
+      </div>
+    </section>
   );
 }

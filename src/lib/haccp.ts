@@ -1,9 +1,13 @@
 import { z } from "zod";
 
-/** Limite máximo de temperatura de transporte para produtos refrigerados (°C). */
+/** Limite máximo de temperatura de transporte para produtos refrigerados (°C), por omissão. */
 export const REFRIGERATED_MAX_TEMP = 5;
-/** Validade considerada "curta" (dias). */
+/** Validade considerada "curta" (dias), por omissão. */
 export const SHORT_EXPIRY_DAYS = 30;
+
+/** Limites HACCP configuráveis em Definições (tabela app_settings). */
+export type HaccpLimits = { refrigeratedMaxTemp: number; shortExpiryDays: number };
+export const DEFAULT_HACCP_LIMITS: HaccpLimits = { refrigeratedMaxTemp: REFRIGERATED_MAX_TEMP, shortExpiryDays: SHORT_EXPIRY_DAYS };
 
 export const haccpSchema = z.object({
   transportTemperature: z.number().min(-50).max(80).nullable().optional(),
@@ -11,8 +15,8 @@ export const haccpSchema = z.object({
   temperatureUnknown: z.boolean().default(false),
   packagingStatus: z.enum(["boa", "danificada"]).default("boa"),
   correctiveAction: z.string().trim().max(500).nullable().optional(),
-  /** Ignorado no servidor: quem assina é sempre o funcionário da sessão. */
-  signedByName: z.string().trim().max(120).optional(),
+  /** PIN do responsável que assina a receção (validado no servidor; nunca é guardado). */
+  signaturePin: z.string().trim().regex(/^\d{4,6}$/, "Introduza o PIN do responsável que assina"),
   note: z.string().trim().max(300).nullable().optional(),
 });
 export type HaccpInput = z.input<typeof haccpSchema>;
@@ -47,17 +51,18 @@ export function evaluateHaccp(input: {
   temperatureUnknown?: boolean;
   packagingStatus: "boa" | "danificada";
   expiryDate?: string | null;
-}): Finding[] {
+}, limits: HaccpLimits = DEFAULT_HACCP_LIMITS): Finding[] {
   const findings: Finding[] = [];
+  const { refrigeratedMaxTemp, shortExpiryDays } = limits;
   if (input.refrigerated) {
     if (input.transportTemperature == null) {
       if (!input.temperatureUnknown) {
         findings.push({ type: "temperatura", description: "Temperatura de transporte não registada em produto refrigerado" });
       }
-    } else if (input.transportTemperature > REFRIGERATED_MAX_TEMP) {
+    } else if (input.transportTemperature > refrigeratedMaxTemp) {
       findings.push({
         type: "temperatura",
-        description: `Temperatura de transporte ${input.transportTemperature}°C acima do limite (${REFRIGERATED_MAX_TEMP}°C)`,
+        description: `Temperatura de transporte ${input.transportTemperature}°C acima do limite (${refrigeratedMaxTemp}°C)`,
       });
     }
   }
@@ -67,9 +72,31 @@ export function evaluateHaccp(input: {
   const days = daysUntil(input.expiryDate);
   if (days != null) {
     if (days < 0) findings.push({ type: "validade", description: "Produto recebido com validade expirada" });
-    else if (days < SHORT_EXPIRY_DAYS) findings.push({ type: "validade", description: `Validade curta: expira em ${days} dia(s)` });
+    else if (days < shortExpiryDays) findings.push({ type: "validade", description: `Validade curta: expira em ${days} dia(s)` });
   }
   return findings;
 }
 
 export const FREQ_LABEL: Record<string, string> = { diaria: "Diária", semanal: "Semanal", mensal: "Mensal" };
+
+type RpcClient = {
+  rpc: (fn: "haccp_sign", args: { _pin: string }) => PromiseLike<{ data: string | null; error: { message: string } | null }>;
+};
+
+/**
+ * Troca o PIN do responsável por uma assinatura de uso único (só no servidor).
+ * Devolve o id da assinatura a enviar em `_haccp.signatureId`.
+ */
+export async function signHaccp(supabase: RpcClient, pin: string): Promise<string> {
+  const { data, error } = await supabase.rpc("haccp_sign", { _pin: pin });
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("PIN incorreto: a receção tem de ser assinada com o PIN de um responsável.");
+  return data;
+}
+
+/** Prepara o objeto HACCP para a base de dados: tira o PIN e junta a assinatura. */
+export async function haccpForDb(supabase: RpcClient, haccp: z.infer<typeof haccpSchema>) {
+  const { signaturePin, ...rest } = haccp;
+  const signatureId = await signHaccp(supabase, signaturePin);
+  return { ...rest, signatureId };
+}

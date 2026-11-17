@@ -263,7 +263,7 @@ export const receptionsQuery = (limit = 200) =>
       const { data, error } = await supabase
         .from("haccp_receptions")
         .select(
-          "*, product:products(name, refrigerated), supplier:suppliers(name), staff:staff(name), movement:stock_movements(input_quantity, input_unit), non_conformities:haccp_non_conformities(id, type, description, resolved_at)",
+          "*, product:products(name, refrigerated), supplier:suppliers(name), staff:staff!haccp_receptions_staff_id_fkey(name), movement:stock_movements(input_quantity, input_unit), non_conformities:haccp_non_conformities(id, type, description, resolved_at)",
         )
         .order("created_at", { ascending: false })
         .limit(limit);
@@ -274,10 +274,46 @@ export const receptionsQuery = (limit = 200) =>
 
 export type NonConformityRow = NonConformity & {
   product: { name: string } | null;
+  equipment: { name: string } | null;
   staff: { name: string } | null;
   resolved_by: { name: string } | null;
   reception: { lot: string | null; supplier: { name: string } | null } | null;
 };
+
+const NC_SELECT =
+  "*, product:products(name), equipment:equipment(name), staff:staff!haccp_non_conformities_staff_id_fkey(name), resolved_by:staff!haccp_non_conformities_resolved_by_staff_id_fkey(name), reception:haccp_receptions(lot, supplier:suppliers(name))";
+
+/** Não conformidades de um período (para exportar). `to` inclusive. */
+export async function fetchNonConformities(opts: { from: string; to: string; status: "todas" | "abertas" | "resolvidas" }): Promise<NonConformityRow[]> {
+  const end = new Date(opts.to + "T00:00:00");
+  end.setDate(end.getDate() + 1);
+  let q = supabase
+    .from("haccp_non_conformities")
+    .select(NC_SELECT)
+    .gte("created_at", new Date(opts.from + "T00:00:00").toISOString())
+    .lt("created_at", end.toISOString())
+    .order("created_at", { ascending: true })
+    .limit(5000);
+  if (opts.status === "abertas") q = q.is("resolved_at", null);
+  if (opts.status === "resolvidas") q = q.not("resolved_at", "is", null);
+  const { data, error } = await q;
+  if (error) throw error;
+  return (data ?? []) as unknown as NonConformityRow[];
+}
+
+/** Definições gerais (limites HACCP). */
+export const appSettingsQuery = queryOptions({
+  queryKey: ["settings"],
+  queryFn: async () => {
+    const { data, error } = await supabase.from("app_settings").select("*").maybeSingle();
+    if (error) throw error;
+    return {
+      refrigeratedMaxTemp: Number(data?.refrigerated_max_temp ?? 5),
+      shortExpiryDays: Number(data?.short_expiry_days ?? 30),
+    };
+  },
+  staleTime: 60_000,
+});
 
 export const nonConformitiesQuery = (onlyOpen: boolean) =>
   queryOptions({
@@ -286,7 +322,7 @@ export const nonConformitiesQuery = (onlyOpen: boolean) =>
       let q = supabase
         .from("haccp_non_conformities")
         .select(
-          "*, product:products(name), staff:staff!haccp_non_conformities_staff_id_fkey(name), resolved_by:staff!haccp_non_conformities_resolved_by_staff_id_fkey(name), reception:haccp_receptions(lot, supplier:suppliers(name))",
+          NC_SELECT,
         )
         .order("created_at", { ascending: false })
         .limit(300);

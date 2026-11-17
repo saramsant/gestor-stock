@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { haccpSchema, type Finding } from "@/lib/haccp";
+import { haccpForDb, haccpSchema, type Finding } from "@/lib/haccp";
 import { geminiJson, GeminiError } from "@/lib/gemini";
 import { parseAtQr, type AtQrData } from "@/lib/at-qr";
 
@@ -250,6 +250,7 @@ export const confirmInvoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: ConfirmInvoiceInput) => confirmSchema.parse(input))
   .handler(async ({ data, context }) => {
+    const haccp = data.haccp ? await haccpForDb(context.supabase, data.haccp) : null;
     const { data: res, error } = await context.supabase.rpc("confirm_invoice", {
       _invoice_id: data.invoiceId,
       _header: {
@@ -271,7 +272,7 @@ export const confirmInvoice = createServerFn({ method: "POST" })
         expiryDate: it.expiryDate ?? null,
         status: it.status,
       })),
-      ...(data.haccp ? { _haccp: data.haccp } : {}),
+      ...(haccp ? { _haccp: haccp } : {}),
     });
     if (error) throw new Error(error.message);
     const r = res as unknown as { movementCount: number; findings: Finding[]; supplierCreated: boolean };

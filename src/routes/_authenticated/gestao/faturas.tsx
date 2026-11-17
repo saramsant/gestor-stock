@@ -34,9 +34,9 @@ import { PageHeader, TextField, NativeSelect, toNum } from "@/components/app/for
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { formatQty } from "@/components/app/exit-ui";
-import { HaccpBlock, emptyHaccp, haccpToInput } from "@/components/app/HaccpBlock";
-import { evaluateHaccp, type Finding } from "@/lib/haccp";
-import { invoicesQuery, invoiceDetailQuery, productsQuery, suppliersQuery, warehousesQuery, type InvoiceItemWithProduct, type ProductWithStock, type Supplier } from "@/lib/queries";
+import { HaccpBlock, emptyHaccp, haccpToInput, isSigned } from "@/components/app/HaccpBlock";
+import { DEFAULT_HACCP_LIMITS, evaluateHaccp, type Finding } from "@/lib/haccp";
+import { appSettingsQuery, invoicesQuery, invoiceDetailQuery, productsQuery, suppliersQuery, warehousesQuery, type InvoiceItemWithProduct, type ProductWithStock, type Supplier } from "@/lib/queries";
 import { createInvoice, extractInvoice, confirmInvoice, cancelInvoice, type ExtractInvoiceResult } from "@/lib/invoice.functions";
 import { QrScanner } from "@/components/app/QrScanner";
 import { decodeQrFromFile, shrinkImage } from "@/lib/qr-scan";
@@ -387,6 +387,8 @@ function InvoiceDetail({
 
   // HACCP
   const [haccp, setHaccp] = useState(emptyHaccp);
+  const settings = useQuery(appSettingsQuery);
+  const limits = settings.data ?? DEFAULT_HACCP_LIMITS;
   const confirmedWithProduct = editedItems.filter((it) => it.status === "confirmado" && it.product_id);
   const anyRefrigerated = confirmedWithProduct.some((it) => products.find((p) => p.id === it.product_id)?.refrigerated);
   const findings = useMemo(() => {
@@ -395,7 +397,7 @@ function InvoiceDetail({
     const out: Finding[] = [];
     for (const it of confirmedWithProduct) {
       const p = products.find((x) => x.id === it.product_id);
-      for (const f of evaluateHaccp({ refrigerated: !!p?.refrigerated, transportTemperature: temp, temperatureUnknown: haccp.tempUnknown, packagingStatus: haccp.packaging, expiryDate: it.expiry_date ?? null })) {
+      for (const f of evaluateHaccp({ refrigerated: !!p?.refrigerated, transportTemperature: temp, temperatureUnknown: haccp.tempUnknown, packagingStatus: haccp.packaging, expiryDate: it.expiry_date ?? null }, limits)) {
         const key = f.type + f.description;
         if (!seen.has(key)) {
           seen.add(key);
@@ -404,7 +406,7 @@ function InvoiceDetail({
       }
     }
     return out;
-  }, [confirmedWithProduct.map((i) => `${i.id}:${i.product_id}:${i.expiry_date}`).join(","), haccp.temperature, haccp.tempUnknown, haccp.packaging, products]);
+  }, [confirmedWithProduct.map((i) => `${i.id}:${i.product_id}:${i.expiry_date}`).join(","), haccp.temperature, haccp.tempUnknown, haccp.packaging, products, limits]);
 
   const updateItem = (id: string, patch: Partial<InvoiceItemWithProduct>) => {
     setEditedItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
@@ -465,7 +467,7 @@ function InvoiceDetail({
             expiryDate: it.expiry_date ?? null,
             status: it.status as "pendente" | "ignorado" | "confirmado",
           })),
-          haccp: confirmedWithProduct.length > 0 ? haccpToInput(haccp, me.staff.name) : null,
+          haccp: confirmedWithProduct.length > 0 ? haccpToInput(haccp) : null,
         },
       });
       toast.success(res.supplierCreated ? `Fatura confirmada. Fornecedor «${newSupplierName.trim()}» criado.` : "Fatura confirmada e entradas de stock registadas");
@@ -478,7 +480,9 @@ function InvoiceDetail({
       await queryClient.invalidateQueries({ queryKey: ["movements"] });
     } catch (err) {
       console.error(err);
-      toast.error(err instanceof Error && err.message ? err.message : "Erro ao confirmar fatura");
+      const msg = err instanceof Error && err.message ? err.message : "Erro ao confirmar fatura";
+      if (/PIN|assinatura/i.test(msg)) setHaccp((h) => ({ ...h, pin: "" }));
+      toast.error(msg);
     } finally {
       setConfirming(false);
     }
@@ -736,7 +740,7 @@ function InvoiceDetail({
 
         {!readonly && confirmedWithProduct.length > 0 && (
           <div className="mt-4">
-            <HaccpBlock state={haccp} onChange={setHaccp} refrigerated={anyRefrigerated} findings={findings} signerName={me.staff.name} />
+            <HaccpBlock state={haccp} onChange={setHaccp} refrigerated={anyRefrigerated} findings={findings} maxTemp={limits.refrigeratedMaxTemp} />
           </div>
         )}
 
@@ -753,7 +757,7 @@ function InvoiceDetail({
                 type="button"
                 className="h-12 gap-2"
                 onClick={handleConfirm}
-                disabled={confirming || confirmedWithoutProduct || !!confirmedDuplicate || !!qrCheck?.errors.length || supplierNifMismatch || nifInvalid || (isNewSupplier && !newSupplierName.trim()) || editedItems.every((it) => it.status !== "confirmado") || (confirmedWithProduct.length > 0 && (!haccp.signed || (anyRefrigerated && !haccp.tempUnknown && !haccp.temperature.trim())))}
+                disabled={confirming || confirmedWithoutProduct || !!confirmedDuplicate || !!qrCheck?.errors.length || supplierNifMismatch || nifInvalid || (isNewSupplier && !newSupplierName.trim()) || editedItems.every((it) => it.status !== "confirmado") || (confirmedWithProduct.length > 0 && (!isSigned(haccp) || (anyRefrigerated && !haccp.tempUnknown && !haccp.temperature.trim())))}
               >
                 {confirming ? <Loader2 className="size-5 animate-spin" /> : <Check className="size-5" />}
                 Confirmar entradas

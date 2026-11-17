@@ -6,10 +6,10 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, PageHeader, TextField, toNum } from "@/components/app/form";
 import { formatQty } from "@/components/app/exit-ui";
-import { HaccpBlock, emptyHaccp, haccpToInput } from "@/components/app/HaccpBlock";
-import { productsQuery, suppliersQuery } from "@/lib/queries";
+import { HaccpBlock, emptyHaccp, haccpToInput, isSigned } from "@/components/app/HaccpBlock";
+import { appSettingsQuery, productsQuery, suppliersQuery } from "@/lib/queries";
 import { registerEntry } from "@/lib/stock.functions";
-import { evaluateHaccp } from "@/lib/haccp";
+import { DEFAULT_HACCP_LIMITS, evaluateHaccp } from "@/lib/haccp";
 
 export const Route = createFileRoute("/_authenticated/gestao/entrada")({
   head: () => ({ meta: [{ title: "Entrada de stock — Gestão de Stocks" }] }),
@@ -35,6 +35,8 @@ function EntryPage() {
   const [note, setNote] = useState("");
   const [haccp, setHaccp] = useState(emptyHaccp);
   const [busy, setBusy] = useState(false);
+  const settings = useQuery(appSettingsQuery);
+  const limits = settings.data ?? DEFAULT_HACCP_LIMITS;
 
   const product = useMemo(() => products.data?.find((p) => p.id === productId), [products.data, productId]);
   const factor = product ? (unit === "purchase" ? Number(product.purchase_to_stock) || 1 : 1) : 1;
@@ -49,15 +51,15 @@ function EntryPage() {
             temperatureUnknown: haccp.tempUnknown,
             packagingStatus: haccp.packaging,
             expiryDate: expiry || null,
-          })
+          }, limits)
         : [],
-    [product, haccp.temperature, haccp.tempUnknown, haccp.packaging, expiry],
+    [product, haccp.temperature, haccp.tempUnknown, haccp.packaging, expiry, limits],
   );
 
   const missingLot = !!product?.requires_lot && !lot.trim();
   const missingExpiry = !!product?.requires_expiry && !expiry;
   const missingTemp = !!product?.refrigerated && !haccp.tempUnknown && !haccp.temperature.trim();
-  const canSubmit = !!product && toNum(qty) > 0 && !missingLot && !missingExpiry && !missingTemp && haccp.signed && !busy;
+  const canSubmit = !!product && toNum(qty) > 0 && !missingLot && !missingExpiry && !missingTemp && isSigned(haccp) && !busy;
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,7 +76,7 @@ function EntryPage() {
           note: note.trim() || undefined,
           lot: lot.trim() || null,
           expiryDate: expiry || null,
-          haccp: haccpToInput(haccp, me.staff.name),
+          haccp: haccpToInput(haccp),
         },
       });
       toast.success(`Entrada registada: +${formatQty(resultStock)} ${product.stock_unit} de ${product.name}`);
@@ -90,7 +92,9 @@ function EntryPage() {
       setHaccp(emptyHaccp());
     } catch (err) {
       console.error(err);
-      toast.error(err instanceof Error && err.message ? err.message : "Não foi possível registar a entrada");
+      const msg = err instanceof Error && err.message ? err.message : "Não foi possível registar a entrada";
+      if (/PIN|assinatura/i.test(msg)) setHaccp((h) => ({ ...h, pin: "" }));
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -141,13 +145,13 @@ function EntryPage() {
               <TextField label={product.requires_expiry ? "Validade — obrigatória" : "Validade (opcional)"} value={expiry} onChange={setExpiry} type="date" />
             </div>
 
-            <HaccpBlock state={haccp} onChange={setHaccp} refrigerated={product.refrigerated} findings={findings} signerName={me.staff.name} />
+            <HaccpBlock state={haccp} onChange={setHaccp} refrigerated={product.refrigerated} findings={findings} maxTemp={limits.refrigeratedMaxTemp} />
 
             <TextField label="Observação (opcional)" value={note} onChange={setNote} placeholder="ex.: stock inicial contado em 1/9" />
             <Button type="submit" className="h-12 w-full text-base" disabled={!canSubmit}>
               {busy ? "A registar…" : "Registar entrada"}
             </Button>
-            {!haccp.signed && <p className="text-center text-sm text-muted-foreground">Assine a verificação HACCP para registar.</p>}
+            {!isSigned(haccp) && <p className="text-center text-sm text-muted-foreground">Assine a verificação HACCP para registar.</p>}
           </>
         ) : null}
       </form>
