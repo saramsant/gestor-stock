@@ -39,6 +39,7 @@ import { DEFAULT_HACCP_LIMITS, evaluateHaccp, type Finding } from "@/lib/haccp";
 import { appSettingsQuery, invoicesQuery, invoiceDetailQuery, productsQuery, suppliersQuery, warehousesQuery, type InvoiceItemWithProduct, type ProductWithStock, type Supplier } from "@/lib/queries";
 import { createInvoice, extractInvoice, confirmInvoice, cancelInvoice, type ExtractInvoiceResult } from "@/lib/invoice.functions";
 import { QrScanner } from "@/components/app/QrScanner";
+import { useStepUp } from "@/components/app/StepUpDialog";
 import { decodeQrFromFile, decodeQrFromPdf, shrinkImage } from "@/lib/qr-scan";
 import { crossCheck, documentLabel, parseAtQr, validateAtQr, type AtQrData } from "@/lib/at-qr";
 
@@ -307,6 +308,7 @@ function InvoiceDetail({
   const doExtract = useServerFn(extractInvoice);
   const doConfirm = useServerFn(confirmInvoice);
   const doCancel = useServerFn(cancelInvoice);
+  const { confirmWithCode, stepUpDialog } = useStepUp();
 
   const [extracting, setExtracting] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -512,10 +514,21 @@ function InvoiceDetail({
   };
 
   const handleCancel = async () => {
-    if (!confirm("Tem a certeza que pretende anular esta fatura? As entradas de stock serão estornadas (ficam registadas no histórico de movimentos).")) return;
+    const wasConfirmed = invoice?.status === "confirmada";
+    if (
+      !confirm(
+        wasConfirmed
+          ? "Tem a certeza que pretende anular esta fatura? As entradas de stock serão estornadas (ficam registadas no histórico de movimentos)."
+          : "Descartar este rascunho de fatura?",
+      )
+    )
+      return;
+    // Anular uma fatura confirmada estorna stock: exige o código enviado por WhatsApp.
+    const stepUpId = wasConfirmed ? await confirmWithCode("cancel_invoice") : null;
+    if (wasConfirmed && !stepUpId) return;
     setCancelling(true);
     try {
-      await doCancel({ data: { invoiceId } });
+      await doCancel({ data: { invoiceId, stepUpId } });
       toast.success("Fatura anulada");
       await queryClient.invalidateQueries({ queryKey: ["invoices", invoiceId] });
       await queryClient.invalidateQueries({ queryKey: ["invoices"] });
@@ -792,9 +805,15 @@ function InvoiceDetail({
             </>
           )}
           {isConfirmed && (
-            <Badge variant="default" className="h-12 px-4 text-base">
-              <Check className="mr-2 size-4" /> Confirmada
-            </Badge>
+            <>
+              <Badge variant="default" className="h-12 px-4 text-base">
+                <Check className="mr-2 size-4" /> Confirmada
+              </Badge>
+              <Button type="button" variant="destructive" className="h-12 gap-2" onClick={handleCancel} disabled={cancelling}>
+                {cancelling ? <Loader2 className="size-5 animate-spin" /> : <X className="size-5" />}
+                Anular
+              </Button>
+            </>
           )}
           {isCancelled && (
             <Badge variant="outline" className="h-12 px-4 text-base">
@@ -803,6 +822,7 @@ function InvoiceDetail({
           )}
         </div>
       </div>
+      {stepUpDialog}
       {creatingFor ? (
         <CreateProductDialog
           item={creatingFor}

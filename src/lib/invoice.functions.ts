@@ -237,6 +237,8 @@ export const confirmInvoice = createServerFn({ method: "POST" })
 const cancelSchema = z.object({
   invoiceId: z.string().uuid(),
   reason: z.string().trim().max(300).nullable().optional(),
+  /** Confirmação por código (WhatsApp) — obrigatória para faturas confirmadas. */
+  stepUpId: z.string().uuid().nullable().optional(),
 });
 
 /**
@@ -248,10 +250,11 @@ export const cancelInvoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: z.input<typeof cancelSchema>) => cancelSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { data: reversed, error } = await context.supabase.rpc(
-      "cancel_invoice",
-      data.reason ? { _invoice_id: data.invoiceId, _reason: data.reason } : { _invoice_id: data.invoiceId },
-    );
+    const { data: reversed, error } = await context.supabase.rpc("cancel_invoice", {
+      _invoice_id: data.invoiceId,
+      _reason: data.reason ?? "",
+      _step_up: data.stepUpId ?? null,
+    });
     if (error) throw new Error(error.message);
     return { ok: true as const, reversed: reversed ?? 0 };
   });

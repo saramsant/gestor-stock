@@ -85,9 +85,11 @@ export const saveCountLine = createServerFn({ method: "POST" })
  */
 export const closeInventoryCount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { countId: string }) => z.object({ countId: z.string().uuid() }).parse(input))
+  .inputValidator((input: { countId: string; stepUpId: string }) =>
+    z.object({ countId: z.string().uuid(), stepUpId: z.string().uuid() }).parse(input),
+  )
   .handler(async ({ data, context }) => {
-    const { data: res, error } = await context.supabase.rpc("close_inventory", { _count_id: data.countId });
+    const { data: res, error } = await context.supabase.rpc("close_inventory", { _count_id: data.countId, _step_up: data.stepUpId });
     if (error) throw new Error(error.message);
     const r = res as unknown as { counted: number; adjusted: number };
     return { ok: true as const, counted: r.counted, adjusted: r.adjusted };

@@ -19,6 +19,8 @@ Ver [.env.example](.env.example).
 | `SUPABASE_SERVICE_ROLE_KEY` | segredo na Cloudflare | Login por PIN e tarefas de administração. **Nunca no browser nem no git.** |
 | `ANTHROPIC_API_KEY` | segredo na Cloudflare | Leitura das faturas pelo Claude (conta da empresa) |
 | `INVOICE_AI_MODEL` | segredo/variável na Cloudflare (opcional) | Modelo do Claude; por omissão `claude-opus-5-5` |
+| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | segredo na Cloudflare | Envio dos códigos de confirmação por WhatsApp |
+| `WHATSAPP_TEMPLATE`, `WHATSAPP_TEMPLATE_LANG` | variável na Cloudflare (opcional) | Modelo de mensagem aprovado; por omissão `codigo_verificacao` / `pt_PT` |
 
 ## Instalação em produção (uma vez)
 
@@ -37,10 +39,10 @@ Ver [.env.example](.env.example).
 4. Definir um PIN para o Administrador (a base nasce com o PIN 1234):
 
    ```sh
-   SUPABASE_URL=https://<projeto>.supabase.co SUPABASE_SERVICE_ROLE_KEY=sb_secret_... bun run admin:pin
+   SUPABASE_URL=https://<projeto>.supabase.co SUPABASE_SERVICE_ROLE_KEY=sb_secret_... ADMIN_PHONE=912345678 bun run admin:pin
    ```
 
-   Guardar o PIN mostrado. No primeiro acesso a app pede um PIN novo.
+   Guardar o PIN mostrado. No primeiro acesso a app pede um PIN novo. O `ADMIN_PHONE` (telemóvel com WhatsApp) é necessário para o Administrador receber os códigos de confirmação; os restantes responsáveis têm o telemóvel na ficha em Funcionários.
 
 ### 2. Cloudflare
 
@@ -61,6 +63,8 @@ Ver [.env.example](.env.example).
    bunx wrangler secret put SUPABASE_PUBLISHABLE_KEY --name gestao-stocks
    bunx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --name gestao-stocks
    bunx wrangler secret put ANTHROPIC_API_KEY --name gestao-stocks
+   bunx wrangler secret put WHATSAPP_TOKEN --name gestao-stocks
+   bunx wrangler secret put WHATSAPP_PHONE_NUMBER_ID --name gestao-stocks
    ```
 
 4. A app fica em `https://gestao-stocks.<conta>.workers.dev`. Para um domínio próprio: Workers → gestao-stocks → Settings → Domains & Routes.
@@ -68,6 +72,17 @@ Ver [.env.example](.env.example).
 ### 3. Claude (leitura das faturas)
 
 Na consola da conta da empresa em [platform.claude.com](https://platform.claude.com), criar uma chave de API (de preferência num *workspace* só para esta app, com limite de gastos) e guardá-la com `wrangler secret put ANTHROPIC_API_KEY`. Pela API, a Anthropic não usa os documentos enviados para treinar modelos.
+
+### 4. WhatsApp (códigos de confirmação)
+
+Anular faturas, fechar inventários, gerir funcionários e alterar os limites HACCP pedem um código de 6 dígitos enviado por WhatsApp ao responsável (válido 3 minutos).
+
+1. Em [business.facebook.com](https://business.facebook.com) criar (ou usar) a conta Meta Business do lar e, em [developers.facebook.com](https://developers.facebook.com), uma app do tipo *Business* com o produto **WhatsApp**.
+2. Registar um número de telefone para envio (não pode estar a ser usado na app WhatsApp normal).
+3. Criar um modelo de mensagem da categoria **Autenticação**, idioma Português (Portugal), com o botão «Copiar código», chamado `codigo_verificacao` (ou outro nome, definido em `WHATSAPP_TEMPLATE`), e esperar pela aprovação.
+4. Criar um utilizador de sistema com token permanente (permissões `whatsapp_business_messaging`) e guardar o token e o *Phone number ID* como segredos (passo 2.3).
+
+As mensagens de autenticação são cobradas pela Meta por mensagem (ver a tabela de preços do WhatsApp Business para Portugal).
 
 ## Atualizar
 

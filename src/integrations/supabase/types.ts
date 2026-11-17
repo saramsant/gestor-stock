@@ -943,6 +943,7 @@ export type Database = {
           id: string
           must_change_pin: boolean
           name: string
+          phone: string | null
           pin_hash: string
         }
         Insert: {
@@ -952,6 +953,7 @@ export type Database = {
           id?: string
           must_change_pin?: boolean
           name: string
+          phone?: string | null
           pin_hash: string
         }
         Update: {
@@ -961,6 +963,7 @@ export type Database = {
           id?: string
           must_change_pin?: boolean
           name?: string
+          phone?: string | null
           pin_hash?: string
         }
         Relationships: []
@@ -1262,10 +1265,20 @@ export type Database = {
         Returns: boolean
       }
       cancel_invoice: {
-        Args: { _invoice_id: string; _reason?: string }
+        Args: { _invoice_id: string; _reason: string; _step_up: string | null }
         Returns: number
       }
-      close_inventory: { Args: { _count_id: string }; Returns: Json }
+      close_inventory: { Args: { _count_id: string; _step_up: string }; Returns: Json }
+      step_up_consume: { Args: { _action: string; _id: string }; Returns: undefined }
+      step_up_create: {
+        Args: { _action: string; _staff_id: string; _ttl_seconds?: number }
+        Returns: { code: string; id: string }[]
+      }
+      step_up_verify: { Args: { _code: string; _id: string; _staff_id: string }; Returns: string }
+      update_haccp_settings: {
+        Args: { _max_temp: number; _short_days: number; _step_up: string }
+        Returns: undefined
+      }
       confirm_invoice: {
         Args: { _haccp?: Json; _header: Json; _invoice_id: string; _items: Json }
         Returns: Json

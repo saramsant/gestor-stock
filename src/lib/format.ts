@@ -1,15 +1,25 @@
-export function formatDateTime(iso: string) {
+/** Data inválida ou em falta (ex.: dados ainda a carregar) mostra «—» em vez de rebentar a página. */
+function toDate(iso: string | null | undefined) {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d : null;
+}
+
+export function formatDateTime(iso: string | null | undefined) {
+  const d = toDate(iso);
+  if (!d) return "—";
   return new Intl.DateTimeFormat("pt-PT", {
     day: "2-digit",
     month: "2-digit",
     year: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-  }).format(new Date(iso));
+  }).format(d);
 }
 
-export function formatDate(iso: string) {
-  return new Intl.DateTimeFormat("pt-PT", { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(iso));
+export function formatDate(iso: string | null | undefined) {
+  const d = toDate(iso);
+  if (!d) return "—";
+  return new Intl.DateTimeFormat("pt-PT", { day: "2-digit", month: "2-digit", year: "numeric" }).format(d);
 }
 
 export function formatMoney(n: number | null | undefined) {

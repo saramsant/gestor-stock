@@ -10,6 +10,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Field, PageHeader, TextField } from "@/components/app/form";
 import { staffQuery, type StaffWithRoles } from "@/lib/queries";
+import { useStepUp } from "@/components/app/StepUpDialog";
+import { normalizePhone } from "@/lib/phone";
 import { createStaff, resetStaffPin, updateStaff } from "@/lib/staff.functions";
 import { ROLE_LABELS } from "@/lib/auth-client";
 import type { AppRole } from "@/lib/auth.functions";
@@ -29,7 +31,7 @@ function randomPin() {
   return String(100_000 + n);
 }
 
-type Form = { id?: string; name: string; pin: string; roles: AppRole[]; active: boolean };
+type Form = { id?: string; name: string; pin: string; roles: AppRole[]; active: boolean; phone: string };
 
 function StaffPage() {
   const { me } = authRoute.useRouteContext();
@@ -38,6 +40,7 @@ function StaffPage() {
   const create = useServerFn(createStaff);
   const update = useServerFn(updateStaff);
   const resetPin = useServerFn(resetStaffPin);
+  const { confirmWithCode, stepUpDialog } = useStepUp();
 
   const [form, setForm] = useState<Form | null>(null);
   const [pinTarget, setPinTarget] = useState<StaffWithRoles | null>(null);
@@ -49,17 +52,26 @@ function StaffPage() {
   const submitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form) return;
+    if (form.phone.trim() && !normalizePhone(form.phone)) {
+      toast.error("Telemóvel inválido (ex.: 912 345 678 ou +351 912 345 678)");
+      return;
+    }
+    if (form.roles.includes("responsavel") && !form.phone.trim()) {
+      toast.warning("Sem telemóvel, este responsável não poderá confirmar ações sensíveis (código por WhatsApp).", { duration: 8000 });
+    }
+    const stepUpId = await confirmWithCode("staff_admin");
+    if (!stepUpId) return;
     setBusy(true);
     try {
       if (form.id) {
-        const res = await update({ data: { staffId: form.id, name: form.name, active: form.active, roles: form.roles } });
+        const res = await update({ data: { staffId: form.id, name: form.name, active: form.active, roles: form.roles, phone: form.phone, stepUpId } });
         if (!res.ok) {
           toast.error(res.error);
           return;
         }
         toast.success("Funcionário atualizado");
       } else {
-        const res = await create({ data: { name: form.name, pin: form.pin, roles: form.roles } });
+        const res = await create({ data: { name: form.name, pin: form.pin, roles: form.roles, phone: form.phone, stepUpId } });
         if (!res.ok) {
           toast.error(res.error);
           return;
@@ -78,9 +90,11 @@ function StaffPage() {
 
   const submitPin = async () => {
     if (!pinTarget) return;
+    const stepUpId = await confirmWithCode("staff_admin");
+    if (!stepUpId) return;
     setBusy(true);
     try {
-      const res = await resetPin({ data: { staffId: pinTarget.id, pin: newPin } });
+      const res = await resetPin({ data: { staffId: pinTarget.id, pin: newPin, stepUpId } });
       if (!res.ok) {
         toast.error(res.error);
         return;
@@ -104,7 +118,7 @@ function StaffPage() {
         title="Funcionários"
         description="Cada funcionário entra com um PIN pessoal de 6 dígitos."
         actions={
-          <Button className="h-11" onClick={() => setForm({ name: "", pin: randomPin(), roles: ["auxiliar"], active: true })}>
+          <Button className="h-11" onClick={() => setForm({ name: "", pin: randomPin(), roles: ["auxiliar"], active: true, phone: "" })}>
             <Plus className="!size-5" /> Novo funcionário
           </Button>
         }
@@ -143,7 +157,7 @@ function StaffPage() {
                   <Button variant="ghost" size="icon" className="touch-target" aria-label="Redefinir PIN" onClick={() => { setPinTarget(s); setNewPin(randomPin()); }}>
                     <KeyRound className="!size-5" />
                   </Button>
-                  <Button variant="ghost" size="icon" className="touch-target" aria-label="Editar" onClick={() => setForm({ id: s.id, name: s.name, pin: "", roles: s.roles, active: s.active })}>
+                  <Button variant="ghost" size="icon" className="touch-target" aria-label="Editar" onClick={() => setForm({ id: s.id, name: s.name, pin: "", roles: s.roles, active: s.active, phone: s.phone ?? "" })}>
                     <Pencil className="!size-5" />
                   </Button>
                 </td>
@@ -164,6 +178,14 @@ function StaffPage() {
               {!form.id ? (
                 <TextField label="PIN inicial" hint="O funcionário será obrigado a alterá-lo no primeiro acesso." value={form.pin} onChange={(v) => setForm({ ...form, pin: v.replace(/\D/g, "").slice(0, 6) })} inputMode="numeric" />
               ) : null}
+              <TextField
+                label="Telemóvel (WhatsApp)"
+                hint="Obrigatório para responsáveis: recebe os códigos de confirmação."
+                value={form.phone}
+                onChange={(v) => setForm({ ...form, phone: v })}
+                inputMode="numeric"
+                placeholder="912 345 678"
+              />
               <Field label="Perfis">
                 <div className="flex flex-wrap gap-4 pt-1">
                   {ALL_ROLES.map((r) => (
@@ -193,6 +215,7 @@ function StaffPage() {
         </DialogContent>
       </Dialog>
 
+      {stepUpDialog}
       <Dialog open={!!pinTarget} onOpenChange={(o) => !o && setPinTarget(null)}>
         <DialogContent>
           <DialogHeader>

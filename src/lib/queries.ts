@@ -106,7 +106,7 @@ export const suppliersQuery = queryOptions({
   },
 });
 
-export type StaffWithRoles = Pick<Staff, "id" | "name" | "active" | "must_change_pin" | "created_at"> & {
+export type StaffWithRoles = Pick<Staff, "id" | "name" | "active" | "must_change_pin" | "created_at" | "phone"> & {
   roles: Database["public"]["Enums"]["app_role"][];
 };
 
@@ -115,7 +115,7 @@ export const staffQuery = queryOptions({
   queryFn: async (): Promise<StaffWithRoles[]> => {
     const { data, error } = await supabase
       .from("staff")
-      .select("id, name, active, must_change_pin, created_at, user_roles(role)")
+      .select("id, name, active, must_change_pin, created_at, phone, user_roles(role)")
       .order("name");
     if (error) throw error;
     return (data ?? []).map((s: any) => ({
@@ -124,6 +124,7 @@ export const staffQuery = queryOptions({
       active: s.active,
       must_change_pin: s.must_change_pin,
       created_at: s.created_at,
+      phone: s.phone ?? null,
       roles: (s.user_roles ?? []).map((r: any) => r.role),
     }));
   },

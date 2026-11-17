@@ -1,4 +1,4 @@
-import { createFileRoute, getRouteApi } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, PageHeader, TextField, toNum } from "@/components/app/form";
 import { appSettingsQuery, categoriesQuery, warehousesQuery, zonesQuery } from "@/lib/queries";
 import { IDLE_TIMEOUT_MS } from "@/lib/auth-client";
+import { useStepUp } from "@/components/app/StepUpDialog";
 import { cn } from "@/lib/utils";
 import { WH_TONE } from "@/components/app/exit-ui";
 
@@ -17,13 +18,11 @@ export const Route = createFileRoute("/_authenticated/gestao/definicoes")({
   component: SettingsPage,
 });
 
-const authRoute = getRouteApi("/_authenticated");
-
 /** Limites HACCP usados para detetar não conformidades na receção. */
 function HaccpLimitsSection() {
-  const { me } = authRoute.useRouteContext();
   const settings = useQuery(appSettingsQuery);
   const queryClient = useQueryClient();
+  const { confirmWithCode, stepUpDialog } = useStepUp();
   const [maxTemp, setMaxTemp] = useState("");
   const [shortDays, setShortDays] = useState("");
 
@@ -43,21 +42,23 @@ function HaccpLimitsSection() {
       const d = Math.round(toNum(shortDays, NaN));
       if (!Number.isFinite(t) || t < -5 || t > 15) throw new Error("A temperatura máxima tem de estar entre -5 e 15 °C");
       if (!Number.isFinite(d) || d < 0 || d > 365) throw new Error("Os dias de validade curta têm de estar entre 0 e 365");
-      const { error } = await supabase
-        .from("app_settings")
-        .update({ refrigerated_max_temp: t, short_expiry_days: d, updated_at: new Date().toISOString(), updated_by_staff_id: me.staff.id })
-        .eq("id", true);
+      const stepUpId = await confirmWithCode("haccp_settings");
+      if (!stepUpId) throw new Error("cancelado");
+      const { error } = await supabase.rpc("update_haccp_settings", { _max_temp: t, _short_days: d, _step_up: stepUpId });
       if (error) throw error;
     },
     onSuccess: () => {
       toast.success("Limites HACCP guardados");
       queryClient.invalidateQueries({ queryKey: ["settings"] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      if (e.message !== "cancelado") toast.error(e.message);
+    },
   });
 
   return (
     <section className="rounded-2xl border bg-card p-5 shadow-sm">
+      {stepUpDialog}
       <h3 className="mb-1 text-lg font-bold">Limites HACCP na receção</h3>
       <p className="mb-4 text-sm text-muted-foreground">Acima destes limites, a receção fica registada com uma não conformidade.</p>
       <form
