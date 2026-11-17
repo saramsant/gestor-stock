@@ -4,7 +4,7 @@ App de gestão de stocks (3 armazéns), saídas, faturas e registos HACCP (rece�
 
 - **Frontend e servidor:** TanStack Start (React), publicado na **Cloudflare Workers**.
 - **Base de dados, login e ficheiros:** **Supabase** (Postgres), num projeto próprio.
-- **Faturas:** código QR da AT lido no aparelho; Google **Gemini** lê só as linhas de produtos de uma fotografia.
+- **Faturas:** PDF ou fotografia. O código QR da AT (lido no aparelho, também dentro do PDF) dá os dados oficiais; o **Claude** (API da Anthropic, conta da empresa) lê as linhas de produtos.
 
 Não depende do Lovable.
 
@@ -17,7 +17,8 @@ Ver [.env.example](.env.example).
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_PROJECT_ID` | `.env` no momento do build | Ligação do browser ao Supabase (valores públicos) |
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | segredo na Cloudflare | Ligação do servidor ao Supabase |
 | `SUPABASE_SERVICE_ROLE_KEY` | segredo na Cloudflare | Login por PIN e tarefas de administração. **Nunca no browser nem no git.** |
-| `GEMINI_API_KEY` | segredo na Cloudflare | Leitura das linhas das faturas |
+| `ANTHROPIC_API_KEY` | segredo na Cloudflare | Leitura das faturas pelo Claude (conta da empresa) |
+| `INVOICE_AI_MODEL` | segredo/variável na Cloudflare (opcional) | Modelo do Claude; por omissão `claude-opus-5-5` |
 
 ## Instalação em produção (uma vez)
 
@@ -59,14 +60,14 @@ Ver [.env.example](.env.example).
    bunx wrangler secret put SUPABASE_URL --name gestao-stocks
    bunx wrangler secret put SUPABASE_PUBLISHABLE_KEY --name gestao-stocks
    bunx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --name gestao-stocks
-   bunx wrangler secret put GEMINI_API_KEY --name gestao-stocks
+   bunx wrangler secret put ANTHROPIC_API_KEY --name gestao-stocks
    ```
 
 4. A app fica em `https://gestao-stocks.<conta>.workers.dev`. Para um domínio próprio: Workers → gestao-stocks → Settings → Domains & Routes.
 
-### 3. Gemini
+### 3. Claude (leitura das faturas)
 
-Criar a chave em [aistudio.google.com/apikey](https://aistudio.google.com/apikey) **num projeto Google Cloud com faturação ativa**. Com a chave gratuita, a Google pode usar as faturas para melhorar os seus produtos.
+Na consola da conta da empresa em [platform.claude.com](https://platform.claude.com), criar uma chave de API (de preferência num *workspace* só para esta app, com limite de gastos) e guardá-la com `wrangler secret put ANTHROPIC_API_KEY`. Pela API, a Anthropic não usa os documentos enviados para treinar modelos.
 
 ## Atualizar
 

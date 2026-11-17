@@ -39,7 +39,7 @@ import { DEFAULT_HACCP_LIMITS, evaluateHaccp, type Finding } from "@/lib/haccp";
 import { appSettingsQuery, invoicesQuery, invoiceDetailQuery, productsQuery, suppliersQuery, warehousesQuery, type InvoiceItemWithProduct, type ProductWithStock, type Supplier } from "@/lib/queries";
 import { createInvoice, extractInvoice, confirmInvoice, cancelInvoice, type ExtractInvoiceResult } from "@/lib/invoice.functions";
 import { QrScanner } from "@/components/app/QrScanner";
-import { decodeQrFromFile, shrinkImage } from "@/lib/qr-scan";
+import { decodeQrFromFile, decodeQrFromPdf, shrinkImage } from "@/lib/qr-scan";
 import { crossCheck, documentLabel, parseAtQr, validateAtQr, type AtQrData } from "@/lib/at-qr";
 
 const authRoute = getRouteApi("/_authenticated");
@@ -64,7 +64,7 @@ const STATUS_VARIANTS: Record<string, "default" | "secondary" | "destructive" | 
 const NEW_SUPPLIER = "__novo__";
 
 function reportExtraction(res: ExtractInvoiceResult) {
-  toast.success(`Linhas lidas pela IA: ${res.itemCount}`);
+  toast.success(`Linhas lidas pelo Claude: ${res.itemCount}`);
   if (res.duplicateOf) {
     toast.warning(
       `Atenção: possível fatura duplicada — o n.º ${res.duplicateOf.invoiceNumber ?? ""} deste fornecedor já existe (${res.duplicateOf.fileName}, ${STATUS_LABELS[res.duplicateOf.status]?.toLowerCase() ?? res.duplicateOf.status}).`,
@@ -98,6 +98,8 @@ function InvoicesPage() {
   const [scanning, setScanning] = useState(false);
   /** QR lido pela câmara, à espera de fotografia (ou de «continuar sem foto»). */
   const [pendingQr, setPendingQr] = useState<string | null>(null);
+  /** Câmara (fotografia) e ficheiro (PDF ou imagem): dois inputs, porque `capture` impede escolher PDFs. */
+  const photoRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const doCreate = useServerFn(createInvoice);
@@ -109,19 +111,31 @@ function InvoicesPage() {
       let qrRaw = qrFromCamera;
       let payload: { fileName: string; contentType: string; fileBase64: string } | null = null;
       if (file) {
-        if (!file.type.startsWith("image/")) {
-          toast.error("Use uma fotografia da fatura (JPEG, PNG ou WebP)");
+        const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+        if (!isPdf && !file.type.startsWith("image/")) {
+          toast.error("Use um PDF ou uma fotografia da fatura (JPEG, PNG ou WebP)");
+          return;
+        }
+        if (file.size > 10 * 1024 * 1024 && isPdf) {
+          toast.error("PDF demasiado grande (máx. 10 MB)");
           return;
         }
         if (!qrRaw) {
-          setBusy("A procurar o código QR na fotografia…");
-          const found = await decodeQrFromFile(file).catch(() => null);
+          setBusy(isPdf ? "A procurar o código QR no PDF…" : "A procurar o código QR na fotografia…");
+          const found = await (isPdf ? decodeQrFromPdf(await file.arrayBuffer()) : decodeQrFromFile(file)).catch((e) => {
+            console.error(e);
+            return null;
+          });
           if (found && isAtQr(found)) qrRaw = found;
-          else toast.warning("Não foi encontrado o código QR da AT na fotografia. Os dados serão lidos pela IA — confirme NIF, n.º, data e total.", { duration: 9000 });
+          else toast.warning("Não foi encontrado o código QR da AT. Os dados serão lidos pelo Claude — confirme NIF, n.º, data e total.", { duration: 9000 });
         }
-        setBusy("A preparar a fotografia…");
-        const small = await shrinkImage(file);
-        payload = { fileName: file.name || "fatura.jpg", contentType: "image/jpeg", fileBase64: await blobToBase64(small) };
+        if (isPdf) {
+          payload = { fileName: file.name || "fatura.pdf", contentType: "application/pdf", fileBase64: await blobToBase64(file) };
+        } else {
+          setBusy("A preparar a fotografia…");
+          const small = await shrinkImage(file);
+          payload = { fileName: file.name || "fatura.jpg", contentType: "image/jpeg", fileBase64: await blobToBase64(small) };
+        }
       }
 
       setBusy("A guardar a fatura…");
@@ -129,7 +143,7 @@ function InvoicesPage() {
       await queryClient.invalidateQueries({ queryKey: ["invoices"] });
 
       if (res.existing?.reason === "ficheiro") {
-        toast.warning(`Esta fotografia já foi carregada («${res.existing.fileName}»). A abrir essa fatura.`, { duration: 8000 });
+        toast.warning(`Este ficheiro já foi carregado («${res.existing.fileName}»). A abrir essa fatura.`, { duration: 8000 });
       } else if (res.existing?.status === "confirmada") {
         toast.error(`Esta fatura já foi confirmada («${res.existing.fileName}»). A abrir a fatura existente.`, { duration: 9000 });
       } else if (res.existing) {
@@ -139,7 +153,7 @@ function InvoicesPage() {
       }
 
       if (res.shouldExtract) {
-        setBusy("A IA está a ler as linhas de produtos…");
+        setBusy("O Claude está a ler as linhas de produtos…");
         try {
           reportExtraction(await doExtract({ data: { invoiceId: res.invoiceId } }));
         } catch (err) {
@@ -156,6 +170,7 @@ function InvoicesPage() {
       setBusy(null);
       setPendingQr(null);
       if (fileRef.current) fileRef.current.value = "";
+      if (photoRef.current) photoRef.current.value = "";
     }
   };
 
@@ -168,19 +183,24 @@ function InvoicesPage() {
 
   return (
     <div>
-      <PageHeader title="Faturas" description="Leia o código QR da fatura e fotografe-a para a IA ler as linhas; confira e confirme as entradas de stock." />
+      <PageHeader title="Faturas" description="Carregue o PDF ou fotografe a fatura: o código QR dá os dados oficiais e o Claude lê as linhas de produtos. Confira e confirme as entradas de stock." />
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={handleFile} aria-label="Fotografia da fatura" />
-        <Button type="button" className="h-12 gap-2 text-base" onClick={() => setScanning(true)} disabled={!!busy}>
+        <input ref={photoRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={handleFile} aria-label="Fotografia da fatura" />
+        <input ref={fileRef} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="hidden" onChange={handleFile} aria-label="PDF ou imagem da fatura" />
+        <Button type="button" className="h-12 gap-2 text-base" onClick={() => fileRef.current?.click()} disabled={!!busy}>
+          {busy ? <Loader2 className="size-5 animate-spin" /> : <FileText className="size-5" />}
+          Carregar PDF da fatura
+        </Button>
+        <Button type="button" variant="outline" className="h-12 gap-2 text-base" onClick={() => setScanning(true)} disabled={!!busy}>
           <QrCode className="size-5" />
           Ler QR com a câmara
         </Button>
-        <Button type="button" variant="outline" className="h-12 gap-2 text-base" onClick={() => fileRef.current?.click()} disabled={!!busy}>
-          {busy ? <Loader2 className="size-5 animate-spin" /> : <Camera className="size-5" />}
-          Fotografia da fatura
+        <Button type="button" variant="outline" className="h-12 gap-2 text-base" onClick={() => photoRef.current?.click()} disabled={!!busy}>
+          <Camera className="size-5" />
+          Fotografar fatura
         </Button>
-        <p className="text-sm text-muted-foreground">{busy ?? "O QR dá os dados oficiais; a fotografia serve para ler as linhas."}</p>
+        <p className="text-sm text-muted-foreground">{busy ?? "PDF ou foto até 10 MB."}</p>
       </div>
 
       <QrScanner
@@ -209,10 +229,13 @@ function InvoicesPage() {
               <p>Data: {pending.date ?? "—"} · Total: {pending.total != null ? formatMoney(pending.total) : "—"}</p>
             </div>
           ) : null}
-          <p className="text-sm text-muted-foreground">Fotografe agora a fatura para a IA ler as linhas de produtos, ou continue e introduza as linhas à mão.</p>
+          <p className="text-sm text-muted-foreground">Junte agora o PDF ou uma fotografia da fatura para o Claude ler as linhas de produtos, ou continue e introduza as linhas à mão.</p>
           <div className="flex flex-col gap-2">
-            <Button type="button" className="h-12 gap-2" onClick={() => fileRef.current?.click()}>
+            <Button type="button" className="h-12 gap-2" onClick={() => photoRef.current?.click()}>
               <Camera className="size-5" /> Fotografar a fatura
+            </Button>
+            <Button type="button" variant="outline" className="h-12 gap-2" onClick={() => fileRef.current?.click()}>
+              <FileText className="size-5" /> Escolher o PDF
             </Button>
             <Button type="button" variant="outline" className="h-12" onClick={() => void submit(null, pendingQr)}>
               Continuar sem fotografia
@@ -413,7 +436,7 @@ function InvoiceDetail({
   };
 
   const handleExtract = async () => {
-    if (editedItems.length > 0 && !confirm("Reler as linhas com a IA substitui as linhas atuais (e as alterações feitas). Continuar?")) return;
+    if (editedItems.length > 0 && !confirm("Reler as linhas com o Claude substitui as linhas atuais (e as alterações feitas). Continuar?")) return;
     setExtracting(true);
     try {
       const res = await doExtract({ data: { invoiceId } });
@@ -750,7 +773,7 @@ function InvoiceDetail({
               {invoice.file_path ? (
                 <Button type="button" variant="outline" className="h-12 gap-2" onClick={handleExtract} disabled={extracting}>
                   {extracting ? <Loader2 className="size-5 animate-spin" /> : <RefreshCw className="size-5" />}
-                  Reler linhas (IA)
+                  Reler linhas (Claude)
                 </Button>
               ) : null}
               <Button

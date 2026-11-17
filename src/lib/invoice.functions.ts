@@ -2,15 +2,17 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { haccpForDb, haccpSchema, type Finding } from "@/lib/haccp";
-import { geminiJson, GeminiError } from "@/lib/gemini";
+import { readInvoiceWithClaude } from "@/lib/invoice-ai";
 import { parseAtQr, type AtQrData } from "@/lib/at-qr";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const PDF_TYPE = "application/pdf";
+const EXT_MIME: Record<string, string> = { pdf: PDF_TYPE, png: "image/png", jpeg: "image/jpeg", jpg: "image/jpeg", webp: "image/webp" };
 
 const createSchema = z
   .object({
-    /** Fotografia da fatura (opcional se houver QR). */
+    /** PDF ou fotografia da fatura (opcional se houver QR). */
     file: z
       .object({
         fileName: z.string().min(1).max(255),
@@ -22,7 +24,7 @@ const createSchema = z
     /** Texto do código QR da AT, lido pela câmara ou na fotografia. */
     qrRaw: z.string().trim().min(3).max(2000).nullable().optional(),
   })
-  .refine((d) => d.file || d.qrRaw, { message: "Leia o código QR ou carregue uma fotografia da fatura" });
+  .refine((d) => d.file || d.qrRaw, { message: "Leia o código QR ou carregue o PDF/fotografia da fatura" });
 
 export type CreateInvoiceInput = z.input<typeof createSchema>;
 
@@ -34,14 +36,14 @@ async function sha256Hex(bytes: Uint8Array) {
 export type CreateInvoiceResult = {
   ok: true;
   invoiceId: string;
-  /** Há uma fotografia nova para a IA ler as linhas. */
+  /** Há um ficheiro novo (PDF ou foto) para o Claude ler as linhas. */
   shouldExtract: boolean;
   /** A fatura já existia (mesmo ficheiro ou mesmo QR). */
   existing: { status: string; fileName: string; reason: "ficheiro" | "qr" } | null;
 };
 
 /**
- * Cria a fatura em rascunho a partir do QR da AT e/ou de uma fotografia.
+ * Cria a fatura em rascunho a partir do QR da AT e/ou de um ficheiro (PDF ou fotografia).
  * O mesmo ficheiro ou o mesmo QR lidos duas vezes abrem a fatura que já existe.
  */
 export const createInvoice = createServerFn({ method: "POST" })
@@ -60,8 +62,11 @@ export const createInvoice = createServerFn({ method: "POST" })
     let hash: string | null = null;
     if (data.file) {
       const bytes = Buffer.from(data.file.fileBase64, "base64");
-      if (bytes.length > MAX_FILE_BYTES) throw new Error("Fotografia demasiado grande (máx. 10 MB)");
-      if (!IMAGE_TYPES.includes(data.file.contentType)) throw new Error("Use uma fotografia (JPEG, PNG ou WebP)");
+      if (bytes.length > MAX_FILE_BYTES) throw new Error("Ficheiro demasiado grande (máx. 10 MB)");
+      if (![...IMAGE_TYPES, PDF_TYPE].includes(data.file.contentType)) throw new Error("Use um PDF ou uma fotografia (JPEG, PNG ou WebP)");
+      if (data.file.contentType === PDF_TYPE && !bytes.subarray(0, 5).toString("latin1").startsWith("%PDF")) {
+        throw new Error("O ficheiro não é um PDF válido");
+      }
       hash = await sha256Hex(bytes);
       const { data: same } = await supabase
         .from("invoices")
@@ -73,12 +78,12 @@ export const createInvoice = createServerFn({ method: "POST" })
       if (same) {
         return { ok: true, invoiceId: same.id, shouldExtract: false, existing: { status: same.status, fileName: same.file_name, reason: "ficheiro" } };
       }
-      path = `${crypto.randomUUID()}.${data.file.contentType.split("/")[1]}`;
+      path = `${crypto.randomUUID()}.${data.file.contentType === PDF_TYPE ? "pdf" : data.file.contentType.split("/")[1]}`;
       const { error: upError } = await supabase.storage.from("invoices").upload(path, bytes, {
         contentType: data.file.contentType,
         upsert: false,
       });
-      if (upError) throw new Error(`Não foi possível guardar a fotografia: ${upError.message}`);
+      if (upError) throw new Error(`Não foi possível guardar o ficheiro: ${upError.message}`);
     }
 
     const fileName = data.file?.fileName ?? `QR ${qr?.number ?? "fatura"}`;
@@ -112,49 +117,6 @@ const extractionSchema = z.object({
   invoiceId: z.string().uuid(),
 });
 
-const num = z.preprocess((v) => {
-  if (typeof v === "string") {
-    const n = Number(v.replace(/\s/g, "").replace(",", "."));
-    return Number.isFinite(n) ? n : null;
-  }
-  return v;
-}, z.number().nonnegative().nullable().optional());
-
-const str = z.preprocess((v) => (v == null ? null : String(v)), z.string().nullable().optional());
-
-const extractedInvoiceSchema = z.object({
-  supplier_name: str,
-  supplier_nif: str,
-  invoice_number: str,
-  invoice_date: str,
-  total_amount: num,
-  items: z
-    .array(
-      z.object({
-        description: z.preprocess((v) => (v == null ? "" : String(v)), z.string()),
-        quantity: num,
-        unit: str,
-        unit_price: num,
-        total_price: num,
-        lot: str,
-        expiry_date: str,
-      }),
-    )
-    .nullable()
-    .optional(),
-});
-
-const EXTRACTION_PROMPT = `Extrai os dados estruturados desta fotografia de uma fatura portuguesa.
-Responde APENAS com JSON válido com esta estrutura:
-{ "supplier_name": string|null, "supplier_nif": string|null, "invoice_number": string|null,
-  "invoice_date": string|null (YYYY-MM-DD), "total_amount": number|null,
-  "items": [{ "description": string, "quantity": number, "unit": string|null, "unit_price": number|null,
-              "total_price": number|null, "lot": string|null, "expiry_date": string|null (YYYY-MM-DD) }] }
-Regras: o fornecedor é quem emite a fatura (não o cliente). O NIF do fornecedor tem 9 dígitos.
-Usa ponto como separador decimal. Preço unitário sem IVA. Não incluas linhas de portes, descontos ou totais.
-Atenção às linhas de produtos: são o mais importante. Uma linha por produto, com quantidade e unidade tal como na fatura.
-Usa null quando não conseguires ler um valor.`;
-
 export type ExtractInvoiceResult =
   | {
       ok: true;
@@ -165,7 +127,7 @@ export type ExtractInvoiceResult =
     };
 
 /**
- * Lê a fotografia da fatura com IA (Gemini) e grava as linhas numa só transação.
+ * Lê a fatura (PDF ou fotografia) com o Claude e grava as linhas numa só transação.
  * Se a fatura tiver QR da AT, o cabeçalho oficial (NIF, n.º, data, total) vem do QR.
  */
 export const extractInvoice = createServerFn({ method: "POST" })
@@ -183,21 +145,14 @@ export const extractInvoice = createServerFn({ method: "POST" })
     if (invoice.status !== "rascunho") throw new Error("Só é possível extrair dados de faturas em rascunho");
     if (!invoice.file_path) throw new Error("Fatura sem ficheiro");
 
-    if (invoice.file_path.toLowerCase().endsWith(".pdf")) throw new Error("PDF não é suportado — use uma fotografia");
-
     const { data: fileData, error: dlError } = await supabase.storage.from("invoices").download(invoice.file_path);
-    if (dlError || !fileData) throw new Error("Não foi possível ler a fotografia da fatura");
+    if (dlError || !fileData) throw new Error("Não foi possível ler o ficheiro da fatura");
     const base64 = Buffer.from(new Uint8Array(await fileData.arrayBuffer())).toString("base64");
-    const mimeType = fileData.type && fileData.type.startsWith("image/") ? fileData.type : "image/jpeg";
+    const ext = invoice.file_path.split(".").pop()?.toLowerCase() ?? "";
+    const mimeType = EXT_MIME[ext] ?? (fileData.type || "image/jpeg");
 
-    let parsed: z.infer<typeof extractedInvoiceSchema>;
-    try {
-      const raw = await geminiJson({ system: EXTRACTION_PROMPT, prompt: "Extrai os dados desta fatura.", files: [{ mimeType, base64 }] });
-      parsed = extractedInvoiceSchema.parse(raw);
-    } catch (e) {
-      console.error("Extração falhou", e);
-      throw new Error(e instanceof GeminiError ? e.message : "Não foi possível interpretar a resposta da IA");
-    }
+    // Erros de leitura chegam já com uma mensagem clara (InvoiceAiError).
+    const parsed = await readInvoiceWithClaude({ mimeType, base64 });
 
     const { data: res, error: rpcError } = await supabase.rpc("apply_invoice_extraction", {
       _invoice_id: invoice.id,

@@ -190,7 +190,7 @@ export function crossCheck(
     }
   }
   if (aiTotal != null && q.total != null && Math.abs(aiTotal - q.total) > TOLERANCE) {
-    out.push(`A IA leu um total de ${fmt(aiTotal)} €; foi usado o do QR (${fmt(q.total)} €).`);
+    out.push(`O Claude leu um total de ${fmt(aiTotal)} €; foi usado o do QR (${fmt(q.total)} €).`);
   }
   return out;
 }
