@@ -15,6 +15,8 @@ import { Chip, SearchBox, WH_TONE, formatQty } from "@/components/app/exit-ui";
 import { categoriesQuery, productsQuery, warehousesQuery, type ProductWithStock } from "@/lib/queries";
 import { formatMoney, downloadCsv } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { BarcodeButton } from "@/components/app/BarcodeButton";
+import { shrinkImage } from "@/lib/qr-scan";
 
 export const Route = createFileRoute("/_authenticated/gestao/produtos")({
   head: () => ({ meta: [{ title: "Produtos — Gestão de Stocks" }] }),
@@ -108,7 +110,10 @@ function ProductsPage() {
       queryClient.invalidateQueries({ queryKey: ["products"] });
       setForm(null);
     },
-    onError: (e: Error) => toast.error(e.message || "Erro ao guardar"),
+    onError: (e: Error) =>
+      toast.error(
+        /products_barcode_unique/.test(e.message) ? "Este código de barras já pertence a outro produto." : e.message || "Erro ao guardar",
+      ),
   });
 
   const openEdit = (p: ProductWithStock) =>
@@ -281,7 +286,10 @@ function ProductsPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <TextField label="Último preço por unidade de stock (€)" value={form.last_price} onChange={(v) => setForm({ ...form, last_price: v })} inputMode="decimal" placeholder="0,00" />
                 <NativeSelect label="Taxa de IVA (contabilidade)" value={form.vat_rate} onChange={(v) => setForm({ ...form, vat_rate: v })} options={[{ value: "6", label: "6% (reduzida)" }, { value: "13", label: "13% (intermédia)" }, { value: "23", label: "23% (normal)" }, { value: "0", label: "0% (isento)" }]} />
-                <TextField label="Código de barras" hint="Opcional — pode ler com o leitor ou câmara" value={form.barcode} onChange={(v) => setForm({ ...form, barcode: v })} inputMode="numeric" placeholder="ex.: 5601234567890" />
+                <div className="space-y-2">
+                  <TextField label="Código de barras" hint="Opcional — pode ler com o leitor ou câmara" value={form.barcode} onChange={(v) => setForm({ ...form, barcode: v })} inputMode="numeric" placeholder="ex.: 5601234567890" />
+                  <BarcodeButton label="Ler com a câmara" onCode={(code) => setForm({ ...form, barcode: code })} />
+                </div>
                 {form.id ? <PhotoField productId={form.id} photoPath={form.photo_path} onChanged={(p) => setForm({ ...form, photo_path: p })} /> : null}
                 <Field label="Características">
                   <div className="flex flex-wrap gap-4 pt-2">
@@ -349,7 +357,9 @@ function PhotoField({ productId, photoPath, onChanged }: { productId: string; ph
     if (!file) return;
     setBusy(true);
     try {
-      const r = await upload({ data: { productId, fileBase64: await fileToBase64(file), contentType: file.type } });
+      // Fotos reduzidas (800 px) para carregarem depressa nos botões das saídas.
+      const small = new File([await shrinkImage(file, 800, 0.82)], "foto.jpg", { type: "image/jpeg" });
+      const r = await upload({ data: { productId, fileBase64: await fileToBase64(small), contentType: "image/jpeg" } });
       onChanged(r.path);
       queryClient.invalidateQueries({ queryKey: ["products"] });
       toast.success("Foto guardada");

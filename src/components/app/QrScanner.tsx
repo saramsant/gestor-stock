@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Camera } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { decodeQrFromImageData } from "@/lib/qr-scan";
+import { createBarcodeReader } from "@/lib/barcode-scan";
 
 /**
- * Lê um QR em direto com a câmara traseira. Chama `onResult` com o texto do
- * primeiro QR que `accept` aceitar (ex.: só QR da AT).
+ * Lê um código em direto com a câmara traseira: QR (`mode="qr"`) ou código de
+ * barras (`mode="barcode"`). Chama `onResult` com o primeiro código que `accept` aceitar.
  */
 export function QrScanner({
   open,
@@ -15,6 +17,8 @@ export function QrScanner({
   accept = () => true,
   title = "Ler código QR",
   hint,
+  mode = "qr",
+  rejectedText = "Este código QR não é o da AT. Procure o QR quadrado junto ao ATCUD, no fim da fatura.",
 }: {
   open: boolean;
   onClose: () => void;
@@ -22,6 +26,8 @@ export function QrScanner({
   accept?: (text: string) => boolean;
   title?: string;
   hint?: string;
+  mode?: "qr" | "barcode";
+  rejectedText?: string;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,8 +46,15 @@ export function QrScanner({
     let stopped = false;
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const barcodeReader = mode === "barcode" ? createBarcodeReader() : null;
 
-    const tick = () => {
+    const decode = async (): Promise<string | null> => {
+      if (!ctx) return null;
+      if (barcodeReader) return (await barcodeReader)(canvas);
+      return decodeQrFromImageData(ctx.getImageData(0, 0, canvas.width, canvas.height));
+    };
+
+    const tick = async () => {
       if (stopped || done.current) return;
       const v = videoRef.current;
       if (v && ctx && v.readyState >= 2 && v.videoWidth > 0) {
@@ -49,7 +62,8 @@ export function QrScanner({
         canvas.width = Math.round(v.videoWidth * scale);
         canvas.height = Math.round(v.videoHeight * scale);
         ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-        const text = decodeQrFromImageData(ctx.getImageData(0, 0, canvas.width, canvas.height));
+        const text = await decode().catch(() => null);
+        if (stopped || done.current) return;
         if (text) {
           if (cb.current.accept(text)) {
             done.current = true;
@@ -59,7 +73,7 @@ export function QrScanner({
           setRejected(true);
         }
       }
-      raf = requestAnimationFrame(tick);
+      raf = requestAnimationFrame(() => void tick());
     };
 
     (async () => {
@@ -78,7 +92,7 @@ export function QrScanner({
           v.srcObject = stream;
           await v.play().catch(() => {});
         }
-        raf = requestAnimationFrame(tick);
+        raf = requestAnimationFrame(() => void tick());
       } catch (e) {
         console.error(e);
         setError("Não foi possível abrir a câmara. Verifique as permissões do browser, ou use «Fotografia da fatura».");
@@ -90,7 +104,7 @@ export function QrScanner({
       cancelAnimationFrame(raf);
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [open]);
+  }, [open, mode]);
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -104,16 +118,16 @@ export function QrScanner({
         ) : (
           <div className="relative overflow-hidden rounded-2xl bg-black">
             <video ref={videoRef} className="aspect-[4/3] w-full object-cover" playsInline muted />
-            <div className="pointer-events-none absolute inset-[18%] rounded-2xl border-4 border-white/80" />
+            <div className={cn("pointer-events-none absolute rounded-2xl border-4 border-white/80", mode === "barcode" ? "inset-x-[10%] inset-y-[32%]" : "inset-[18%]")} />
             {!error ? (
               <p className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-2 bg-black/50 p-2 text-sm text-white">
-                <Camera className="size-4" /> Aponte para o código QR da fatura
+                <Camera className="size-4" /> {mode === "barcode" ? "Aponte para o código de barras" : "Aponte para o código QR da fatura"}
               </p>
             ) : null}
           </div>
         )}
         {rejected && !error ? (
-          <p className="text-sm text-warning-foreground">Este código QR não é o da AT. Procure o QR quadrado junto ao ATCUD, no fim da fatura.</p>
+          <p className="text-sm text-warning-foreground">{rejectedText}</p>
         ) : null}
         <Button type="button" variant="outline" onClick={onClose}>
           Cancelar

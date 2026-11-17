@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, PageHeader, TextField, toNum } from "@/components/app/form";
 import { formatQty } from "@/components/app/exit-ui";
+import { BarcodeButton } from "@/components/app/BarcodeButton";
+import { findByBarcode, looksLikeBarcode } from "@/lib/barcode-scan";
 import { HaccpBlock, emptyHaccp, haccpToInput, isSigned } from "@/components/app/HaccpBlock";
 import { appSettingsQuery, productsQuery, suppliersQuery } from "@/lib/queries";
 import { registerEntry } from "@/lib/stock.functions";
@@ -39,6 +41,14 @@ function EntryPage() {
   const limits = settings.data ?? DEFAULT_HACCP_LIMITS;
 
   const product = useMemo(() => products.data?.find((p) => p.id === productId), [products.data, productId]);
+
+  const pickByBarcode = (code: string) => {
+    const p = findByBarcode(products.data ?? [], code);
+    if (p) {
+      setProductId(p.id);
+      toast.success(`${p.name} selecionado`);
+    } else toast.error(`O código ${code} não corresponde a nenhum produto. Pode associá-lo em Produtos.`);
+  };
   const factor = product ? (unit === "purchase" ? Number(product.purchase_to_stock) || 1 : 1) : 1;
   const resultStock = toNum(qty) * factor;
 
@@ -111,6 +121,23 @@ function EntryPage() {
           placeholder="Escolha um produto…"
           options={(products.data ?? []).map((p) => ({ value: p.id, label: `${p.name} (${p.warehouse.name})` }))}
         />
+        <div className="flex flex-wrap items-center gap-2">
+          <BarcodeButton onCode={pickByBarcode} />
+          <input
+            className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-base"
+            placeholder="ou leia com o leitor USB aqui"
+            aria-label="Código de barras (leitor)"
+            inputMode="numeric"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                const v = e.currentTarget.value;
+                if (looksLikeBarcode(v)) pickByBarcode(v);
+                e.currentTarget.value = "";
+              }
+            }}
+          />
+        </div>
         {product ? (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
