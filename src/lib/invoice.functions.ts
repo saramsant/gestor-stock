@@ -382,24 +382,22 @@ export const confirmInvoice = createServerFn({ method: "POST" })
 
 const cancelSchema = z.object({
   invoiceId: z.string().uuid(),
+  reason: z.string().trim().max(300).nullable().optional(),
 });
 
+/**
+ * Anula uma fatura. Não apaga nada: cria movimentos de estorno das entradas
+ * (função `cancel_invoice`, transacional, só para responsáveis) e mantém os
+ * registos HACCP.
+ */
 export const cancelInvoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { invoiceId: string }) => cancelSchema.parse(input))
+  .inputValidator((input: z.input<typeof cancelSchema>) => cancelSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { supabase } = context;
-
-    // Delete related stock movements first (RLS allows responsáveis via products_admin? Actually movements_insert_exit only allows exits or responsáveis for entrada.)
-    // Since this is a responsável-only action, we can delete movements. But RLS for delete is denied. We need service role.
-    const { data: inv } = await supabase.from("invoices").select("accounting_export_id").eq("id", data.invoiceId).single();
-    if (inv?.accounting_export_id) throw new Error("Fatura já enviada para a contabilidade; não pode ser anulada");
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error: delErr } = await supabaseAdmin.from("stock_movements").delete().eq("invoice_id", data.invoiceId);
-    if (delErr) throw delErr;
-
-    const { error } = await supabase.from("invoices").update({ status: "anulada" }).eq("id", data.invoiceId);
-    if (error) throw error;
-
-    return { ok: true as const };
+    const { data: reversed, error } = await context.supabase.rpc(
+      "cancel_invoice",
+      data.reason ? { _invoice_id: data.invoiceId, _reason: data.reason } : { _invoice_id: data.invoiceId },
+    );
+    if (error) throw new Error(error.message);
+    return { ok: true as const, reversed: reversed ?? 0 };
   });

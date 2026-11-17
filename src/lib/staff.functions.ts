@@ -65,6 +65,28 @@ export const updateStaff = createServerFn({ method: "POST" })
     await assertResponsavel(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
+    // Nunca deixar a instituição sem nenhum responsável ativo.
+    const losesAdmin =
+      data.active === false || (data.roles !== undefined && !data.roles.includes("responsavel"));
+    if (losesAdmin) {
+      const { data: admins, error: adminsError } = await supabaseAdmin
+        .from("user_roles")
+        .select("staff_id, staff!inner(active)")
+        .eq("role", "responsavel")
+        .eq("staff.active", true)
+        .neq("staff_id", data.staffId);
+      if (adminsError) throw adminsError;
+      const { data: target } = await supabaseAdmin
+        .from("user_roles")
+        .select("id")
+        .eq("staff_id", data.staffId)
+        .eq("role", "responsavel")
+        .maybeSingle();
+      if (target && (admins ?? []).length === 0) {
+        return { ok: false as const, error: "Tem de existir pelo menos um responsável ativo." };
+      }
+    }
+
     const patch: { name?: string; active?: boolean } = {};
     if (data.name !== undefined) patch.name = data.name;
     if (data.active !== undefined) patch.active = data.active;
@@ -74,11 +96,20 @@ export const updateStaff = createServerFn({ method: "POST" })
     }
 
     if (data.roles) {
-      await supabaseAdmin.from("user_roles").delete().eq("staff_id", data.staffId);
-      const { error } = await supabaseAdmin
+      // Acrescentar primeiro e só depois retirar: nunca fica sem perfis a meio.
+      const { error: addError } = await supabaseAdmin
         .from("user_roles")
-        .insert(data.roles.map((role) => ({ staff_id: data.staffId, role })));
-      if (error) throw error;
+        .upsert(
+          data.roles.map((role) => ({ staff_id: data.staffId, role })),
+          { onConflict: "staff_id,role", ignoreDuplicates: true },
+        );
+      if (addError) throw addError;
+      const { error: delError } = await supabaseAdmin
+        .from("user_roles")
+        .delete()
+        .eq("staff_id", data.staffId)
+        .not("role", "in", `(${data.roles.join(",")})`);
+      if (delError) throw delError;
     }
 
     return { ok: true as const };

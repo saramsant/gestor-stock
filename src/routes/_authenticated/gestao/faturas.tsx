@@ -299,7 +299,7 @@ function InvoiceDetail({
   };
 
   const handleCancel = async () => {
-    if (!confirm("Tem a certeza que pretende anular esta fatura? As entradas de stock associadas serão removidas.")) return;
+    if (!confirm("Tem a certeza que pretende anular esta fatura? As entradas de stock serão estornadas (ficam registadas no histórico de movimentos).")) return;
     setCancelling(true);
     try {
       await doCancel({ data: { invoiceId } });
@@ -310,7 +310,7 @@ function InvoiceDetail({
       await queryClient.invalidateQueries({ queryKey: ["movements"] });
     } catch (err) {
       console.error(err);
-      toast.error("Erro ao anular fatura");
+      toast.error(err instanceof Error && err.message ? err.message : "Erro ao anular fatura");
     } finally {
       setCancelling(false);
     }

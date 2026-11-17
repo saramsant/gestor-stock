@@ -1,10 +1,11 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { ArrowLeft, CloudOff, LogOut, RefreshCw, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { IDLE_TIMEOUT_MS, ROLE_LABELS, signOutEverywhere, type Me } from "@/lib/auth-client";
+import { isSessionStale, markActivity, ROLE_LABELS, signOutEverywhere, type Me } from "@/lib/auth-client";
+import { supabase } from "@/integrations/supabase/client";
 import { useOfflineQueue } from "@/lib/offline";
 import { cn } from "@/lib/utils";
 
@@ -44,23 +45,52 @@ function OfflineBanner({ wide }: { wide?: boolean | undefined }) {
 export function useIdleLogout(enabled = true) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
-    const reset = () => {
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(async () => {
-        await signOutEverywhere(queryClient);
-        navigate({ to: "/login", replace: true });
-      }, IDLE_TIMEOUT_MS);
+    let done = false;
+    const logout = async () => {
+      if (done) return;
+      done = true;
+      await signOutEverywhere(queryClient);
+      navigate({ to: "/login", replace: true });
+    };
+
+    // Atividade neste separador (limitada a uma escrita a cada 5 s).
+    let lastWrite = 0;
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastWrite > 5_000) {
+        lastWrite = now;
+        markActivity(now);
+      }
     };
     const events = ["pointerdown", "keydown", "touchstart", "scroll"] as const;
-    events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
-    reset();
+    events.forEach((e) => window.addEventListener(e, onActivity, { passive: true }));
+    markActivity();
+
+    // Verificação periódica e ao voltar ao separador (o aparelho pode ter adormecido).
+    const check = () => {
+      if (isSessionStale()) void logout();
+    };
+    const interval = setInterval(check, 15_000);
+    const onVisible = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", onVisible);
+
+    // Sessão terminada noutro separador.
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT" && !done) {
+        done = true;
+        queryClient.clear();
+        navigate({ to: "/login", replace: true });
+      }
+    });
+
     return () => {
-      events.forEach((e) => window.removeEventListener(e, reset));
-      if (timer.current) clearTimeout(timer.current);
+      events.forEach((e) => window.removeEventListener(e, onActivity));
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+      sub.subscription.unsubscribe();
     };
   }, [enabled, queryClient, navigate]);
 }
@@ -109,10 +139,14 @@ export function AppShell({
             </Button>
           ) : null}
           <h1 className="min-w-0 flex-1 truncate text-xl font-bold">{title}</h1>
-          <div className="hidden items-center gap-2 rounded-full bg-secondary px-3 py-1.5 text-sm sm:flex">
-            <UserRound className="size-4 text-muted-foreground" />
-            <span className="font-semibold">{me.staff.name}</span>
-            <span className="text-muted-foreground">· {me.roles.map((r) => ROLE_LABELS[r]).join(", ")}</span>
+          <div className="flex max-w-[40%] items-center gap-2 rounded-full bg-secondary px-3 py-1.5 text-sm sm:max-w-none">
+            <UserRound className="size-4 shrink-0 text-muted-foreground" />
+            <span className="truncate font-semibold">{me.staff.name}</span>
+            {me.roles.length > 0 ? (
+              <span className="hidden text-muted-foreground sm:inline">
+                · {me.roles.map((r) => ROLE_LABELS[r]).join(", ")}
+              </span>
+            ) : null}
           </div>
           <Button variant="outline" onClick={handleSignOut} className="touch-target gap-2 px-3">
             <LogOut className="!size-5" />

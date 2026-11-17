@@ -709,23 +709,40 @@ export type Database = {
       login_attempts: {
         Row: {
           created_at: string
+          device_id: string | null
           id: string
           ip: string
+          kind: string
+          staff_id: string | null
           success: boolean
         }
         Insert: {
           created_at?: string
+          device_id?: string | null
           id?: string
           ip: string
+          kind?: string
+          staff_id?: string | null
           success?: boolean
         }
         Update: {
           created_at?: string
+          device_id?: string | null
           id?: string
           ip?: string
+          kind?: string
+          staff_id?: string | null
           success?: boolean
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "login_attempts_staff_id_fkey"
+            columns: ["staff_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       products: {
         Row: {
@@ -883,6 +900,7 @@ export type Database = {
           product_id: string
           quantity: number
           resident_id: string | null
+          reverses_movement_id: string | null
           staff_id: string
           supplier_id: string | null
           type: Database["public"]["Enums"]["movement_type"]
@@ -904,6 +922,7 @@ export type Database = {
           product_id: string
           quantity: number
           resident_id?: string | null
+          reverses_movement_id?: string | null
           staff_id: string
           supplier_id?: string | null
           type: Database["public"]["Enums"]["movement_type"]
@@ -925,6 +944,7 @@ export type Database = {
           product_id?: string
           quantity?: number
           resident_id?: string | null
+          reverses_movement_id?: string | null
           staff_id?: string
           supplier_id?: string | null
           type?: Database["public"]["Enums"]["movement_type"]
@@ -1117,7 +1137,18 @@ export type Database = {
         Args: { _user_id: string; _warehouse_id: string }
         Returns: boolean
       }
+      cancel_invoice: {
+        Args: { _invoice_id: string; _reason?: string }
+        Returns: number
+      }
       current_staff_id: { Args: never; Returns: string }
+      get_product_stock: {
+        Args: never
+        Returns: {
+          product_id: string
+          stock: number
+        }[]
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]

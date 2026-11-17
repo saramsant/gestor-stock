@@ -23,8 +23,10 @@ export const Route = createFileRoute("/_authenticated/gestao/funcionarios")({
 const authRoute = getRouteApi("/_authenticated");
 const ALL_ROLES: AppRole[] = ["auxiliar", "cozinha", "responsavel"];
 
+/** PIN aleatório de 6 dígitos (gerador criptográfico). */
 function randomPin() {
-  return String(Math.floor(1000 + Math.random() * 9000));
+  const n = crypto.getRandomValues(new Uint32Array(1))[0]! % 900_000;
+  return String(100_000 + n);
 }
 
 type Form = { id?: string; name: string; pin: string; roles: AppRole[]; active: boolean };
@@ -50,7 +52,11 @@ function StaffPage() {
     setBusy(true);
     try {
       if (form.id) {
-        await update({ data: { staffId: form.id, name: form.name, active: form.active, roles: form.roles } });
+        const res = await update({ data: { staffId: form.id, name: form.name, active: form.active, roles: form.roles } });
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
         toast.success("Funcionário atualizado");
       } else {
         const res = await create({ data: { name: form.name, pin: form.pin, roles: form.roles } });
@@ -96,7 +102,7 @@ function StaffPage() {
     <div>
       <PageHeader
         title="Funcionários"
-        description="Cada funcionário entra com um PIN pessoal (4 a 6 dígitos)."
+        description="Cada funcionário entra com um PIN pessoal de 6 dígitos."
         actions={
           <Button className="h-11" onClick={() => setForm({ name: "", pin: randomPin(), roles: ["auxiliar"], active: true })}>
             <Plus className="!size-5" /> Novo funcionário
@@ -178,7 +184,7 @@ function StaffPage() {
                 <Button type="button" variant="outline" className="h-11" onClick={() => setForm(null)}>
                   Cancelar
                 </Button>
-                <Button type="submit" className="h-11" disabled={busy || form.roles.length === 0 || (!form.id && form.pin.length < 4)}>
+                <Button type="submit" className="h-11" disabled={busy || form.roles.length === 0 || (!form.id && form.pin.length !== 6)}>
                   Guardar
                 </Button>
               </div>
@@ -197,7 +203,7 @@ function StaffPage() {
             <Button variant="outline" className="h-11" onClick={() => setPinTarget(null)}>
               Cancelar
             </Button>
-            <Button className="h-11" onClick={submitPin} disabled={busy || newPin.length < 4}>
+            <Button className="h-11" onClick={submitPin} disabled={busy || newPin.length !== 6}>
               Redefinir
             </Button>
           </div>

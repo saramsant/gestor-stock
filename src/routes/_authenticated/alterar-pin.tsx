@@ -5,7 +5,6 @@ import { useState } from "react";
 import { KeyRound } from "lucide-react";
 import { toast } from "sonner";
 import { changeMyPin } from "@/lib/auth.functions";
-import { homeFor } from "@/lib/auth-client";
 import { meQuery } from "@/lib/queries";
 import { AppShell } from "@/components/app/AppShell";
 import { NumPad, PinDots } from "@/components/app/NumPad";
@@ -28,7 +27,7 @@ function ChangePinPage() {
   const queryClient = useQueryClient();
 
   const submit = async () => {
-    if (pin.length < 4) return;
+    if (pin.length !== 6) return;
     if (step === "new") {
       setFirst(pin);
       setPin("");
@@ -53,8 +52,9 @@ function ChangePinPage() {
         return;
       }
       toast.success("PIN alterado com sucesso");
-      await queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
-      navigate({ to: homeFor(me.roles), replace: true });
+      // Descartar a cache: ensureQueryData devolveria a versão antiga (mustChangePin: true).
+      queryClient.removeQueries({ queryKey: meQuery.queryKey });
+      navigate({ to: "/", replace: true });
     } catch (e) {
       console.error(e);
       toast.error("Não foi possível alterar o PIN");
@@ -75,8 +75,8 @@ function ChangePinPage() {
           </h2>
           <p className="mt-1 text-muted-foreground">
             {me.staff.mustChangePin
-              ? "Por segurança, tem de definir um PIN pessoal (4 a 6 dígitos)."
-              : "Entre 4 e 6 dígitos. Não partilhe o seu PIN."}
+              ? "Por segurança, tem de definir um PIN pessoal de 6 dígitos."
+              : "6 dígitos. Não partilhe o seu PIN."}
           </p>
         </div>
         <div className="rounded-3xl border bg-card p-6 shadow-sm">
@@ -88,7 +88,7 @@ function ChangePinPage() {
             onBackspace={() => setPin((p) => p.slice(0, -1))}
             onSubmit={submit}
             disabled={busy}
-            canSubmit={pin.length >= 4}
+            canSubmit={pin.length === 6}
             submitLabel={step === "new" ? "Seguinte" : "Guardar"}
           />
         </div>
