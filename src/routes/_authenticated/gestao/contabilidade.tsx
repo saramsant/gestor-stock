@@ -110,7 +110,7 @@ function PurchasesPage() {
       const url = await fetchPdf({ data: { invoiceId } });
       window.open(url, "_blank");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao abrir o PDF");
+      toast.error(e instanceof Error ? e.message : "Erro ao abrir a fatura");
     }
   };
 
@@ -135,7 +135,7 @@ function PurchasesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Histórico de compras"
-        description="Consulte preços por artigo, compare fornecedores e veja as quantidades compradas. Abra o PDF de cada fatura para enviar à contabilidade."
+        description="Consulte preços por artigo, compare fornecedores e veja as quantidades compradas. Abra a fotografia de cada fatura para enviar à contabilidade."
       />
 
       <section className="space-y-4 rounded-2xl border bg-card p-4 shadow-sm">

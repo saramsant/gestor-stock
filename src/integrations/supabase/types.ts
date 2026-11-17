@@ -674,6 +674,8 @@ export type Database = {
       invoices: {
         Row: {
           accounting_export_id: string | null
+          atcud: string | null
+          document_type: string | null
           created_at: string
           created_by_staff_id: string
           extracted_json: Json | null
@@ -683,6 +685,8 @@ export type Database = {
           id: string
           invoice_date: string | null
           invoice_number: string | null
+          qr_data: Json | null
+          qr_raw: string | null
           status: string
           supplier_id: string | null
           total_amount: number | null
@@ -690,6 +694,8 @@ export type Database = {
         }
         Insert: {
           accounting_export_id?: string | null
+          atcud?: string | null
+          document_type?: string | null
           created_at?: string
           created_by_staff_id: string
           extracted_json?: Json | null
@@ -699,6 +705,8 @@ export type Database = {
           id?: string
           invoice_date?: string | null
           invoice_number?: string | null
+          qr_data?: Json | null
+          qr_raw?: string | null
           status?: string
           supplier_id?: string | null
           total_amount?: number | null
@@ -706,6 +714,8 @@ export type Database = {
         }
         Update: {
           accounting_export_id?: string | null
+          atcud?: string | null
+          document_type?: string | null
           created_at?: string
           created_by_staff_id?: string
           extracted_json?: Json | null
@@ -715,6 +725,8 @@ export type Database = {
           id?: string
           invoice_date?: string | null
           invoice_number?: string | null
+          qr_data?: Json | null
+          qr_raw?: string | null
           status?: string
           supplier_id?: string | null
           total_amount?: number | null
@@ -1225,6 +1237,16 @@ export type Database = {
       close_inventory: { Args: { _count_id: string }; Returns: Json }
       confirm_invoice: {
         Args: { _haccp?: Json; _header: Json; _invoice_id: string; _items: Json }
+        Returns: Json
+      }
+      create_invoice_draft: {
+        Args: {
+          _file_name: string
+          _file_path?: string
+          _file_sha256?: string
+          _qr?: Json
+          _qr_raw?: string
+        }
         Returns: Json
       }
       current_staff_id: { Args: never; Returns: string }

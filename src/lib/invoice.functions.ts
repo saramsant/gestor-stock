@@ -2,84 +2,114 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { haccpSchema, type Finding } from "@/lib/haccp";
-import { geminiJson, GeminiError, type GeminiPart } from "@/lib/gemini";
+import { geminiJson, GeminiError } from "@/lib/gemini";
+import { parseAtQr, type AtQrData } from "@/lib/at-qr";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
-const PDF_TYPE = "application/pdf";
 
-const uploadSchema = z.object({
-  fileName: z.string().min(1).max(255),
-  contentType: z.string().min(1),
-  fileBase64: z.string().min(1),
-});
+const createSchema = z
+  .object({
+    /** Fotografia da fatura (opcional se houver QR). */
+    file: z
+      .object({
+        fileName: z.string().min(1).max(255),
+        contentType: z.string().min(1),
+        fileBase64: z.string().min(1),
+      })
+      .nullable()
+      .optional(),
+    /** Texto do código QR da AT, lido pela câmara ou na fotografia. */
+    qrRaw: z.string().trim().min(3).max(2000).nullable().optional(),
+  })
+  .refine((d) => d.file || d.qrRaw, { message: "Leia o código QR ou carregue uma fotografia da fatura" });
 
-export type InvoiceUploadInput = z.input<typeof uploadSchema>;
+export type CreateInvoiceInput = z.input<typeof createSchema>;
 
 async function sha256Hex(bytes: Uint8Array) {
   const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+export type CreateInvoiceResult = {
+  ok: true;
+  invoiceId: string;
+  /** Há uma fotografia nova para a IA ler as linhas. */
+  shouldExtract: boolean;
+  /** A fatura já existia (mesmo ficheiro ou mesmo QR). */
+  existing: { status: string; fileName: string; reason: "ficheiro" | "qr" } | null;
+};
+
 /**
- * Guarda o ficheiro (imagem ou PDF) e cria a fatura em rascunho.
- * Se o mesmo ficheiro já tiver sido carregado (e não anulado), devolve essa fatura.
+ * Cria a fatura em rascunho a partir do QR da AT e/ou de uma fotografia.
+ * O mesmo ficheiro ou o mesmo QR lidos duas vezes abrem a fatura que já existe.
  */
-export const uploadInvoice = createServerFn({ method: "POST" })
+export const createInvoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: InvoiceUploadInput) => uploadSchema.parse(input))
-  .handler(async ({ data, context }) => {
+  .inputValidator((input: CreateInvoiceInput) => createSchema.parse(input))
+  .handler(async ({ data, context }): Promise<CreateInvoiceResult> => {
     const { supabase } = context;
 
-    const { data: staff } = await supabase.from("staff").select("id").eq("auth_user_id", context.userId).maybeSingle();
-    if (!staff) throw new Error("Funcionário não encontrado");
-
-    const fileBytes = Buffer.from(data.fileBase64, "base64");
-    if (fileBytes.length > MAX_FILE_BYTES) throw new Error("Ficheiro demasiado grande (máx. 10 MB)");
-    if (![...IMAGE_TYPES, PDF_TYPE].includes(data.contentType)) {
-      throw new Error("Tipo de ficheiro não suportado (use PDF, PNG, JPEG ou WebP)");
+    let qr: AtQrData | null = null;
+    if (data.qrRaw) {
+      qr = parseAtQr(data.qrRaw);
+      if (!qr) throw new Error("O código lido não é um QR da AT");
     }
 
-    const hash = await sha256Hex(fileBytes);
-    const { data: same } = await supabase
-      .from("invoices")
-      .select("id, file_name, status")
-      .eq("file_sha256", hash)
-      .neq("status", "anulada")
-      .limit(1)
-      .maybeSingle();
-    if (same) {
-      return { ok: true as const, invoiceId: same.id, duplicateFile: { fileName: same.file_name, status: same.status } };
+    let path: string | null = null;
+    let hash: string | null = null;
+    if (data.file) {
+      const bytes = Buffer.from(data.file.fileBase64, "base64");
+      if (bytes.length > MAX_FILE_BYTES) throw new Error("Fotografia demasiado grande (máx. 10 MB)");
+      if (!IMAGE_TYPES.includes(data.file.contentType)) throw new Error("Use uma fotografia (JPEG, PNG ou WebP)");
+      hash = await sha256Hex(bytes);
+      const { data: same } = await supabase
+        .from("invoices")
+        .select("id, file_name, status")
+        .eq("file_sha256", hash)
+        .neq("status", "anulada")
+        .limit(1)
+        .maybeSingle();
+      if (same) {
+        return { ok: true, invoiceId: same.id, shouldExtract: false, existing: { status: same.status, fileName: same.file_name, reason: "ficheiro" } };
+      }
+      path = `${crypto.randomUUID()}.${data.file.contentType.split("/")[1]}`;
+      const { error: upError } = await supabase.storage.from("invoices").upload(path, bytes, {
+        contentType: data.file.contentType,
+        upsert: false,
+      });
+      if (upError) throw new Error(`Não foi possível guardar a fotografia: ${upError.message}`);
     }
 
-    const ext = data.contentType === PDF_TYPE ? "pdf" : data.contentType.split("/")[1];
-    const path = `${crypto.randomUUID()}.${ext}`;
-    const { error: upError } = await supabase.storage.from("invoices").upload(path, fileBytes, {
-      contentType: data.contentType,
-      upsert: false,
+    const fileName = data.file?.fileName ?? `QR ${qr?.number ?? "fatura"}`;
+    const { data: res, error } = await supabase.rpc("create_invoice_draft", {
+      _file_name: fileName,
+      ...(path && hash ? { _file_path: path, _file_sha256: hash } : {}),
+      ...(qr && data.qrRaw ? { _qr_raw: data.qrRaw, _qr: JSON.parse(JSON.stringify(qr)) } : {}),
     });
-    if (upError) throw new Error(`Não foi possível guardar o ficheiro: ${upError.message}`);
+    if (error) {
+      if (path) await supabase.storage.from("invoices").remove([path]);
+      throw new Error(error.message);
+    }
+    const r = res as unknown as {
+      invoiceId: string;
+      created: boolean;
+      attached: boolean;
+      duplicate: { status: string; invoiceNumber: string | null; fileName: string } | null;
+    };
+    // Fatura já existente e esta fotografia não lhe foi associada: apagar o ficheiro órfão.
+    if (path && !r.created && !r.attached) await supabase.storage.from("invoices").remove([path]);
 
-    const { data: invoice, error } = await supabase
-      .from("invoices")
-      .insert({
-        file_name: data.fileName,
-        file_path: path,
-        file_sha256: hash,
-        created_by_staff_id: staff.id,
-        status: "rascunho",
-      })
-      .select("id")
-      .single();
-    if (error) throw new Error(error.message);
-
-    return { ok: true as const, invoiceId: invoice.id, duplicateFile: null };
+    return {
+      ok: true,
+      invoiceId: r.invoiceId,
+      shouldExtract: !!path && (r.created || r.attached),
+      existing: r.duplicate ? { status: r.duplicate.status, fileName: r.duplicate.fileName, reason: "qr" } : null,
+    };
   });
 
 const extractionSchema = z.object({
   invoiceId: z.string().uuid(),
-  /** Páginas do PDF convertidas em JPEG no aparelho (plano B, se a IA não aceitar o PDF). */
-  pageImages: z.array(z.string().min(1).max(6_000_000)).max(6).optional(),
 });
 
 const num = z.preprocess((v) => {
@@ -114,7 +144,7 @@ const extractedInvoiceSchema = z.object({
     .optional(),
 });
 
-const EXTRACTION_PROMPT = `Extrai os dados estruturados desta fatura portuguesa (pode ter várias páginas).
+const EXTRACTION_PROMPT = `Extrai os dados estruturados desta fotografia de uma fatura portuguesa.
 Responde APENAS com JSON válido com esta estrutura:
 { "supplier_name": string|null, "supplier_nif": string|null, "invoice_number": string|null,
   "invoice_date": string|null (YYYY-MM-DD), "total_amount": number|null,
@@ -122,6 +152,7 @@ Responde APENAS com JSON válido com esta estrutura:
               "total_price": number|null, "lot": string|null, "expiry_date": string|null (YYYY-MM-DD) }] }
 Regras: o fornecedor é quem emite a fatura (não o cliente). O NIF do fornecedor tem 9 dígitos.
 Usa ponto como separador decimal. Preço unitário sem IVA. Não incluas linhas de portes, descontos ou totais.
+Atenção às linhas de produtos: são o mais importante. Uma linha por produto, com quantidade e unidade tal como na fatura.
 Usa null quando não conseguires ler um valor.`;
 
 export type ExtractInvoiceResult =
@@ -131,13 +162,15 @@ export type ExtractInvoiceResult =
       itemCount: number;
       supplierMatched: boolean;
       duplicateOf: { id: string; status: string; invoiceNumber: string | null; fileName: string } | null;
-    }
-  | { ok: false; needsPageImages: true; reason: string };
+    };
 
-/** Lê a fatura com IA (Gemini) e grava cabeçalho e linhas numa só transação. */
+/**
+ * Lê a fotografia da fatura com IA (Gemini) e grava as linhas numa só transação.
+ * Se a fatura tiver QR da AT, o cabeçalho oficial (NIF, n.º, data, total) vem do QR.
+ */
 export const extractInvoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: z.input<typeof extractionSchema>) => extractionSchema.parse(input))
+  .inputValidator((input: { invoiceId: string }) => extractionSchema.parse(input))
   .handler(async ({ data, context }): Promise<ExtractInvoiceResult> => {
     const { supabase } = context;
 
@@ -150,29 +183,19 @@ export const extractInvoice = createServerFn({ method: "POST" })
     if (invoice.status !== "rascunho") throw new Error("Só é possível extrair dados de faturas em rascunho");
     if (!invoice.file_path) throw new Error("Fatura sem ficheiro");
 
-    let files: GeminiPart[];
-    const isPdf = invoice.file_path.toLowerCase().endsWith(".pdf");
-    if (data.pageImages?.length) {
-      files = data.pageImages.map((b64) => ({ mimeType: "image/jpeg", base64: b64 }));
-    } else {
-      const { data: fileData, error: dlError } = await supabase.storage.from("invoices").download(invoice.file_path);
-      if (dlError || !fileData) throw new Error("Não foi possível ler o ficheiro da fatura");
-      const b64 = Buffer.from(new Uint8Array(await fileData.arrayBuffer())).toString("base64");
-      const mimeType = isPdf ? PDF_TYPE : fileData.type && fileData.type !== "application/octet-stream" ? fileData.type : "image/jpeg";
-      files = [{ mimeType, base64: b64 }];
-    }
+    if (invoice.file_path.toLowerCase().endsWith(".pdf")) throw new Error("PDF não é suportado — use uma fotografia");
+
+    const { data: fileData, error: dlError } = await supabase.storage.from("invoices").download(invoice.file_path);
+    if (dlError || !fileData) throw new Error("Não foi possível ler a fotografia da fatura");
+    const base64 = Buffer.from(new Uint8Array(await fileData.arrayBuffer())).toString("base64");
+    const mimeType = fileData.type && fileData.type.startsWith("image/") ? fileData.type : "image/jpeg";
 
     let parsed: z.infer<typeof extractedInvoiceSchema>;
     try {
-      const raw = await geminiJson({ system: EXTRACTION_PROMPT, prompt: "Extrai os dados desta fatura.", files });
+      const raw = await geminiJson({ system: EXTRACTION_PROMPT, prompt: "Extrai os dados desta fatura.", files: [{ mimeType, base64 }] });
       parsed = extractedInvoiceSchema.parse(raw);
     } catch (e) {
       console.error("Extração falhou", e);
-      // Plano B: o PDF não foi aceite/compreendido — o aparelho converte as páginas em imagens.
-      const configError = e instanceof GeminiError && e.message.includes("GEMINI_API_KEY");
-      if (isPdf && !data.pageImages?.length && !configError) {
-        return { ok: false, needsPageImages: true, reason: e instanceof Error ? e.message : String(e) };
-      }
       throw new Error(e instanceof GeminiError ? e.message : "Não foi possível interpretar a resposta da IA");
     }
 

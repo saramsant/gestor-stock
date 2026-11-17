@@ -81,14 +81,15 @@ export const getPurchaseHistory = createServerFn({ method: "POST" })
     return filtered;
   });
 
-/** URL temporária para abrir/descarregar o PDF da fatura (bucket privado). */
+/** URL temporária para abrir/descarregar o ficheiro da fatura (bucket privado). */
 export const getInvoiceDownloadUrl = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { invoiceId: string }) => z.object({ invoiceId: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     await requireResponsavel(context);
     const { data: inv, error } = await context.supabase.from("invoices").select("file_path").eq("id", data.invoiceId).single();
-    if (error || !inv?.file_path) throw new Error("Fatura não encontrada");
+    if (error || !inv) throw new Error("Fatura não encontrada");
+    if (!inv.file_path) throw new Error("Esta fatura foi registada só pelo código QR, sem fotografia");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: signed, error: sErr } = await supabaseAdmin.storage.from("invoices").createSignedUrl(inv.file_path, 300);
     if (sErr || !signed) throw new Error("Não foi possível abrir o ficheiro");

@@ -18,6 +18,9 @@ import {
   Building2,
   Plus,
   Sparkles,
+  QrCode,
+  Camera,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,11 +32,15 @@ import { supabase } from "@/integrations/supabase/client";
 import { isValidNif, normalizeNif } from "@/lib/nif";
 import { PageHeader, TextField, NativeSelect, toNum } from "@/components/app/form";
 import { formatMoney } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { formatQty } from "@/components/app/exit-ui";
 import { HaccpBlock, emptyHaccp, haccpToInput } from "@/components/app/HaccpBlock";
 import { evaluateHaccp, type Finding } from "@/lib/haccp";
 import { invoicesQuery, invoiceDetailQuery, productsQuery, suppliersQuery, warehousesQuery, type InvoiceItemWithProduct, type ProductWithStock, type Supplier } from "@/lib/queries";
-import { uploadInvoice, extractInvoice, confirmInvoice, cancelInvoice, type ExtractInvoiceResult } from "@/lib/invoice.functions";
+import { createInvoice, extractInvoice, confirmInvoice, cancelInvoice, type ExtractInvoiceResult } from "@/lib/invoice.functions";
+import { QrScanner } from "@/components/app/QrScanner";
+import { decodeQrFromFile, shrinkImage } from "@/lib/qr-scan";
+import { crossCheck, documentLabel, parseAtQr, validateAtQr, type AtQrData } from "@/lib/at-qr";
 
 const authRoute = getRouteApi("/_authenticated");
 
@@ -54,29 +61,10 @@ const STATUS_VARIANTS: Record<string, "default" | "secondary" | "destructive" | 
   anulada: "outline",
 };
 
-const ACCEPTED_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf"];
 const NEW_SUPPLIER = "__novo__";
 
-type ExtractFn = (opts: { data: { invoiceId: string; pageImages?: string[] } }) => Promise<ExtractInvoiceResult>;
-
-/**
- * Extrai os dados com IA. Para PDFs, tenta primeiro enviar o PDF tal como está;
- * se a IA não o aceitar, converte as páginas em imagens no aparelho e tenta de novo.
- */
-async function extractWithFallback(doExtract: ExtractFn, invoiceId: string, getPdf: () => Promise<ArrayBuffer>) {
-  const first = await doExtract({ data: { invoiceId } });
-  if (first.ok) return first;
-  toast.info("A converter as páginas do PDF em imagens…");
-  const { pdfToJpegPages } = await import("@/lib/pdf-pages");
-  const pages = await pdfToJpegPages(await getPdf());
-  if (!pages.length) throw new Error("O PDF não tem páginas legíveis");
-  const second = await doExtract({ data: { invoiceId, pageImages: pages } });
-  if (!second.ok) throw new Error(second.reason);
-  return second;
-}
-
-function reportExtraction(res: Extract<ExtractInvoiceResult, { ok: true }>) {
-  toast.success(`Dados extraídos: ${res.itemCount} linha(s)`);
+function reportExtraction(res: ExtractInvoiceResult) {
+  toast.success(`Linhas lidas pela IA: ${res.itemCount}`);
   if (res.duplicateOf) {
     toast.warning(
       `Atenção: possível fatura duplicada — o n.º ${res.duplicateOf.invoiceNumber ?? ""} deste fornecedor já existe (${res.duplicateOf.fileName}, ${STATUS_LABELS[res.duplicateOf.status]?.toLowerCase() ?? res.duplicateOf.status}).`,
@@ -89,6 +77,16 @@ function errorMessage(err: unknown, fallback: string) {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
+const blobToBase64 = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(((reader.result as string | null) ?? "").split(",")[1] ?? "");
+    reader.onerror = () => reject(new Error("Erro ao ler a fotografia"));
+    reader.readAsDataURL(blob);
+  });
+
+const isAtQr = (text: string) => parseAtQr(text) !== null;
+
 function InvoicesPage() {
   const queryClient = useQueryClient();
   const invoices = useQuery(invoicesQuery);
@@ -96,81 +94,132 @@ function InvoicesPage() {
   const suppliers = useQuery(suppliersQuery);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  /** QR lido pela câmara, à espera de fotografia (ou de «continuar sem foto»). */
+  const [pendingQr, setPendingQr] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const doUpload = useServerFn(uploadInvoice);
+  const doCreate = useServerFn(createInvoice);
   const doExtract = useServerFn(extractInvoice);
 
-  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!ACCEPTED_TYPES.includes(file.type)) {
-      toast.error("Só são aceites PDF ou imagens (PNG, JPEG, WebP)");
-      if (fileRef.current) fileRef.current.value = "";
-      return;
-    }
-    setUploading(true);
+  /** Cria a fatura a partir do QR e/ou da fotografia e, havendo foto nova, lê as linhas com IA. */
+  const submit = async (file: File | null, qrFromCamera: string | null) => {
     try {
-      const b64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const result = (reader.result as string | null) ?? "";
-          resolve(result.split(",")[1] ?? "");
-        };
-        reader.onerror = () => reject(new Error("Erro ao ler ficheiro"));
-        reader.readAsDataURL(file);
-      });
-      const { invoiceId, duplicateFile } = await doUpload({
-        data: { fileName: file.name, contentType: file.type, fileBase64: b64 },
-      });
-      if (duplicateFile) {
-        toast.warning(`Este ficheiro já foi carregado («${duplicateFile.fileName}», ${STATUS_LABELS[duplicateFile.status]?.toLowerCase() ?? duplicateFile.status}). A abrir essa fatura.`, { duration: 8000 });
-        setSelectedId(invoiceId);
-        return;
+      let qrRaw = qrFromCamera;
+      let payload: { fileName: string; contentType: string; fileBase64: string } | null = null;
+      if (file) {
+        if (!file.type.startsWith("image/")) {
+          toast.error("Use uma fotografia da fatura (JPEG, PNG ou WebP)");
+          return;
+        }
+        if (!qrRaw) {
+          setBusy("A procurar o código QR na fotografia…");
+          const found = await decodeQrFromFile(file).catch(() => null);
+          if (found && isAtQr(found)) qrRaw = found;
+          else toast.warning("Não foi encontrado o código QR da AT na fotografia. Os dados serão lidos pela IA — confirme NIF, n.º, data e total.", { duration: 9000 });
+        }
+        setBusy("A preparar a fotografia…");
+        const small = await shrinkImage(file);
+        payload = { fileName: file.name || "fatura.jpg", contentType: "image/jpeg", fileBase64: await blobToBase64(small) };
       }
+
+      setBusy("A guardar a fatura…");
+      const res = await doCreate({ data: { file: payload, qrRaw } });
       await queryClient.invalidateQueries({ queryKey: ["invoices"] });
-      toast.info("Fatura carregada. A extrair dados…");
-      try {
-        reportExtraction(await extractWithFallback(doExtract, invoiceId, () => file.arrayBuffer()));
-      } catch (err) {
-        console.error(err);
-        toast.error(`Fatura guardada, mas a extração falhou: ${errorMessage(err, "erro desconhecido")}. Pode tentar «Reextrair» ou preencher à mão.`, { duration: 10000 });
+
+      if (res.existing?.reason === "ficheiro") {
+        toast.warning(`Esta fotografia já foi carregada («${res.existing.fileName}»). A abrir essa fatura.`, { duration: 8000 });
+      } else if (res.existing?.status === "confirmada") {
+        toast.error(`Esta fatura já foi confirmada («${res.existing.fileName}»). A abrir a fatura existente.`, { duration: 9000 });
+      } else if (res.existing) {
+        toast.info("Esta fatura já estava em rascunho. A abrir.");
+      } else if (qrRaw) {
+        toast.success("Código QR lido: dados oficiais da fatura preenchidos.");
       }
-      await queryClient.invalidateQueries({ queryKey: ["invoices"] });
-      setSelectedId(invoiceId);
+
+      if (res.shouldExtract) {
+        setBusy("A IA está a ler as linhas de produtos…");
+        try {
+          reportExtraction(await doExtract({ data: { invoiceId: res.invoiceId } }));
+        } catch (err) {
+          console.error(err);
+          toast.error(`A leitura das linhas falhou: ${errorMessage(err, "erro desconhecido")}. Pode tentar «Reler linhas» ou adicioná-las à mão.`, { duration: 10000 });
+        }
+        await queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      }
+      setSelectedId(res.invoiceId);
     } catch (err) {
       console.error(err);
-      toast.error(errorMessage(err, "Erro ao carregar a fatura"));
+      toast.error(errorMessage(err, "Erro ao registar a fatura"));
     } finally {
-      setUploading(false);
+      setBusy(null);
+      setPendingQr(null);
       if (fileRef.current) fileRef.current.value = "";
     }
   };
 
+  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) void submit(file, pendingQr);
+  };
+
+  const pending = pendingQr ? parseAtQr(pendingQr) : null;
+
   return (
     <div>
-      <PageHeader title="Faturas" description="Carregue faturas (PDF ou foto), confira os dados extraídos e confirme as entradas de stock." />
+      <PageHeader title="Faturas" description="Leia o código QR da fatura e fotografe-a para a IA ler as linhas; confira e confirme as entradas de stock." />
 
-      <div className="mb-4 flex items-center gap-3">
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/pdf,image/png,image/jpeg,image/webp"
-          className="hidden"
-          onChange={handleFile}
-        />
-        <Button
-          type="button"
-          className="h-12 gap-2 text-base"
-          onClick={() => fileRef.current?.click()}
-          disabled={uploading}
-        >
-          {uploading ? <Loader2 className="size-5 animate-spin" /> : <Upload className="size-5" />}
-          Carregar fatura
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={handleFile} aria-label="Fotografia da fatura" />
+        <Button type="button" className="h-12 gap-2 text-base" onClick={() => setScanning(true)} disabled={!!busy}>
+          <QrCode className="size-5" />
+          Ler QR com a câmara
         </Button>
-        <p className="text-sm text-muted-foreground">PDF, PNG, JPEG ou WebP, até 10 MB</p>
+        <Button type="button" variant="outline" className="h-12 gap-2 text-base" onClick={() => fileRef.current?.click()} disabled={!!busy}>
+          {busy ? <Loader2 className="size-5 animate-spin" /> : <Camera className="size-5" />}
+          Fotografia da fatura
+        </Button>
+        <p className="text-sm text-muted-foreground">{busy ?? "O QR dá os dados oficiais; a fotografia serve para ler as linhas."}</p>
       </div>
+
+      <QrScanner
+        open={scanning}
+        onClose={() => setScanning(false)}
+        accept={isAtQr}
+        title="Ler código QR da fatura"
+        hint="Aponte para o código QR da AT (junto ao ATCUD, normalmente no fim da fatura)."
+        onResult={(text) => {
+          setScanning(false);
+          setPendingQr(text);
+        }}
+      />
+
+      <Dialog open={!!pendingQr && !busy} onOpenChange={(o) => !o && setPendingQr(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Código QR lido</DialogTitle>
+          </DialogHeader>
+          {pending ? (
+            <div className="space-y-1 rounded-xl bg-secondary/50 p-3 text-sm">
+              <p>
+                <strong>{documentLabel(pending.documentType)} {pending.number}</strong>
+              </p>
+              <p>NIF do fornecedor: {pending.issuerNif}</p>
+              <p>Data: {pending.date ?? "—"} · Total: {pending.total != null ? formatMoney(pending.total) : "—"}</p>
+            </div>
+          ) : null}
+          <p className="text-sm text-muted-foreground">Fotografe agora a fatura para a IA ler as linhas de produtos, ou continue e introduza as linhas à mão.</p>
+          <div className="flex flex-col gap-2">
+            <Button type="button" className="h-12 gap-2" onClick={() => fileRef.current?.click()}>
+              <Camera className="size-5" /> Fotografar a fatura
+            </Button>
+            <Button type="button" variant="outline" className="h-12" onClick={() => void submit(null, pendingQr)}>
+              Continuar sem fotografia
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {!invoices.data?.length ? (
         <div className="rounded-2xl border border-dashed px-5 py-10 text-center text-muted-foreground">
@@ -259,24 +308,62 @@ function InvoiceDetail({
     if (!invoice) return;
     const extracted = (invoice.extracted_json ?? {}) as { supplier_name?: string | null; supplier_nif?: string | null };
     const extractedName = extracted.supplier_name?.trim() ?? "";
-    setSupplierId(invoice.supplier_id ?? (extractedName ? NEW_SUPPLIER : ""));
+    const qrNif = (invoice.qr_data as AtQrData | null)?.issuerNif;
+    setSupplierId(invoice.supplier_id ?? (extractedName || qrNif ? NEW_SUPPLIER : ""));
     setNewSupplierName(extractedName);
-    setNewSupplierNif(extracted.supplier_nif?.trim() ?? "");
+    setNewSupplierNif(qrNif ?? extracted.supplier_nif?.trim() ?? "");
     setInvoiceNumber(invoice.invoice_number ?? "");
     setInvoiceDate(invoice.invoice_date ?? "");
     setTotalAmount(invoice.total_amount?.toString() ?? "");
   }, [invoice?.id, invoice?.supplier_id, invoice?.invoice_number, invoice?.invoice_date, invoice?.total_amount, invoice?.updated_at]);
 
+  // Linhas novas vindas do servidor entram; as que já estavam mantêm as alterações locais.
   useEffect(() => {
-    setEditedItems(items);
+    setEditedItems((prev) => items.map((it) => prev.find((p) => p.id === it.id) ?? it));
   }, [items.map((i) => i.id).join(",")]);
+
+  // Código QR da AT: dados oficiais e validações.
+  const qr = (invoice?.qr_data ?? null) as AtQrData | null;
+  const qrCheck = qr ? validateAtQr(qr) : null;
+  const lineTotal = (it: InvoiceItemWithProduct) =>
+    it.total_price != null ? Number(it.total_price) : it.unit_price != null ? Number(it.unit_price) * Number(it.quantity) : null;
+  const aiTotal = (invoice?.extracted_json as { total_amount?: number | null } | null)?.total_amount ?? null;
+  const qrCross = qr
+    ? crossCheck(
+        qr,
+        editedItems.filter((it) => it.status !== "ignorado").map((it) => ({ total: lineTotal(it) })),
+        aiTotal,
+      )
+    : [];
 
   const isNewSupplier = supplierId === NEW_SUPPLIER;
   const nifInvalid = isNewSupplier && newSupplierNif.trim() !== "" && !isValidNif(newSupplierNif);
+  // Fornecedor escolhido com NIF diferente do QR.
+  const chosenSupplier = suppliers.find((x) => x.id === supplierId);
+  const supplierNifMismatch =
+    !!qr && !!chosenSupplier?.nif && normalizeNif(chosenSupplier.nif) !== normalizeNif(qr.issuerNif);
 
   // Fatura com o mesmo n.º e fornecedor (ou NIF) já carregada.
   const dupNif = isNewSupplier && newSupplierNif.trim() ? normalizeNif(newSupplierNif) : null;
   const realSupplierId = supplierId && !isNewSupplier ? supplierId : null;
+
+  // Produtos que este fornecedor costuma vender (memória das faturas anteriores).
+  const usual = useQuery({
+    queryKey: ["supplier-usual-products", realSupplierId],
+    enabled: !!realSupplierId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("supplier_product_aliases")
+        .select("product_id, times_used")
+        .eq("supplier_id", realSupplierId!)
+        .order("times_used", { ascending: false });
+      if (error) throw error;
+      return [...new Set((data ?? []).map((a) => a.product_id))];
+    },
+  });
+  const usualIds = usual.data ?? [];
+  const usualProducts = usualIds.map((id) => products.find((p) => p.id === id)).filter((p): p is ProductWithStock => !!p);
+  const [addingLine, setAddingLine] = useState(false);
   const duplicates = useQuery({
     queryKey: ["invoice-duplicates", invoiceId, invoiceNumber.trim(), realSupplierId, dupNif],
     enabled: invoice?.status === "rascunho" && invoiceNumber.trim() !== "",
@@ -324,14 +411,10 @@ function InvoiceDetail({
   };
 
   const handleExtract = async () => {
+    if (editedItems.length > 0 && !confirm("Reler as linhas com a IA substitui as linhas atuais (e as alterações feitas). Continuar?")) return;
     setExtracting(true);
     try {
-      const res = await extractWithFallback(doExtract, invoiceId, async () => {
-        if (!invoice?.file_path) throw new Error("Fatura sem ficheiro");
-        const { data, error } = await supabase.storage.from("invoices").download(invoice.file_path);
-        if (error || !data) throw new Error("Não foi possível descarregar o PDF");
-        return data.arrayBuffer();
-      });
+      const res = await doExtract({ data: { invoiceId } });
       await queryClient.invalidateQueries({ queryKey: ["invoices", invoiceId] });
       await queryClient.invalidateQueries({ queryKey: ["invoices"] });
       reportExtraction(res);
@@ -340,6 +423,22 @@ function InvoiceDetail({
       toast.error(`Erro na extração: ${errorMessage(err, "erro desconhecido")}`);
     } finally {
       setExtracting(false);
+    }
+  };
+
+  /** Linha nova, para introduzir à mão (ex.: fatura lida só pelo QR). */
+  const handleAddLine = async () => {
+    setAddingLine(true);
+    try {
+      const { error } = await supabase
+        .from("invoice_items")
+        .insert({ invoice_id: invoiceId, description: "", quantity: 1, unit: "unidade", status: "pendente" });
+      if (error) throw error;
+      await queryClient.invalidateQueries({ queryKey: ["invoices", invoiceId] });
+    } catch (err) {
+      toast.error(errorMessage(err, "Não foi possível adicionar a linha"));
+    } finally {
+      setAddingLine(false);
     }
   };
 
@@ -357,7 +456,7 @@ function InvoiceDetail({
           items: editedItems.map((it) => ({
             itemId: it.id,
             productId: it.product_id ?? null,
-            description: it.description,
+            description: it.description.trim() || products.find((p) => p.id === it.product_id)?.name || "Linha",
             quantity: Number(it.quantity),
             unit: it.unit,
             unitPrice: it.unit_price != null ? Number(it.unit_price) : null,
@@ -432,16 +531,21 @@ function InvoiceDetail({
                 ...suppliers.filter((s) => s.active || s.id === supplierId).map((s) => ({ value: s.id, label: s.name })),
               ]}
             />
-            <TextField label="N.º fatura" value={invoiceNumber} onChange={setInvoiceNumber} disabled={readonly} />
-            <TextField label="Data" type="date" value={invoiceDate} onChange={setInvoiceDate} disabled={readonly} />
-            <TextField label="Total (€)" value={totalAmount} onChange={setTotalAmount} disabled={readonly} inputMode="decimal" />
+            <TextField label="N.º fatura" value={invoiceNumber} onChange={setInvoiceNumber} disabled={readonly || !!qr} />
+            <TextField label="Data" type="date" value={invoiceDate} onChange={setInvoiceDate} disabled={readonly || !!qr} />
+            <TextField label="Total (€)" value={totalAmount} onChange={setTotalAmount} disabled={readonly || !!qr} inputMode="decimal" />
           </div>
+          {supplierNifMismatch && !readonly ? (
+            <p className="mt-2 text-sm text-destructive">
+              O fornecedor escolhido tem o NIF {chosenSupplier?.nif}, mas o código QR indica {qr?.issuerNif}. Escolha o fornecedor certo.
+            </p>
+          ) : null}
 
           {isNewSupplier && !readonly && (
             <div className="mt-4 grid gap-4 rounded-xl bg-secondary/50 p-3 sm:grid-cols-2">
               <TextField label="Nome do fornecedor novo" value={newSupplierName} onChange={setNewSupplierName} />
               <div>
-                <TextField label="NIF" value={newSupplierNif} onChange={setNewSupplierNif} inputMode="numeric" />
+                <TextField label="NIF" value={newSupplierNif} onChange={setNewSupplierNif} inputMode="numeric" disabled={!!qr} />
                 {nifInvalid ? (
                   <p className="mt-1 text-sm text-destructive">NIF inválido — confira com a fatura ou deixe em branco.</p>
                 ) : null}
@@ -452,6 +556,31 @@ function InvoiceDetail({
             </div>
           )}
         </div>
+
+        {qr ? (
+          <div className="mb-4 rounded-2xl border p-4 text-sm" data-testid="qr-box">
+            <p className="mb-1 flex items-center gap-2 font-semibold">
+              <ShieldCheck className="size-5 text-success" /> Dados oficiais do código QR da AT
+            </p>
+            <p className="text-muted-foreground">
+              {documentLabel(qr.documentType)} {qr.number} · NIF do fornecedor {qr.issuerNif}
+              {qr.buyerNif ? ` · NIF do adquirente ${qr.buyerNif}` : ""}
+              {qr.atcud ? ` · ATCUD ${qr.atcud}` : ""}
+            </p>
+            {!readonly
+              ? [...(qrCheck?.errors ?? []).map((m) => ["erro", m] as const), ...[...(qrCheck?.warnings ?? []), ...qrCross].map((m) => ["aviso", m] as const)].map(([kind, m]) => (
+                  <p key={m} className={cn("mt-2 flex items-start gap-2", kind === "erro" ? "text-destructive" : "text-warning-foreground")}>
+                    <AlertCircle className="mt-0.5 size-4 shrink-0" /> {m}
+                  </p>
+                ))
+              : null}
+          </div>
+        ) : !readonly ? (
+          <div className="mb-4 flex items-center gap-2 rounded-xl bg-warning/15 p-3 text-sm text-warning-foreground">
+            <AlertCircle className="size-5 shrink-0" />
+            Fatura sem código QR lido: confirme com o papel o fornecedor, o NIF, o n.º, a data e o total.
+          </div>
+        ) : null}
 
         {!readonly && confirmedDuplicate && (
           <div className="mb-4 flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">
@@ -502,9 +631,18 @@ function InvoiceDetail({
                           className="mb-1 h-10 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus:ring-1 focus:ring-ring"
                         >
                           <option value="">Escolher produto…</option>
-                          {products.map((p) => (
-                            <option key={p.id} value={p.id}>{`${p.name} (${p.warehouse.name})`}</option>
-                          ))}
+                          {usualProducts.length ? (
+                            <optgroup label="Habituais deste fornecedor">
+                              {usualProducts.map((p) => (
+                                <option key={p.id} value={p.id}>{`${p.name} (${p.warehouse.name})`}</option>
+                              ))}
+                            </optgroup>
+                          ) : null}
+                          <optgroup label="Todos os produtos">
+                            {products.filter((p) => !usualIds.includes(p.id)).map((p) => (
+                              <option key={p.id} value={p.id}>{`${p.name} (${p.warehouse.name})`}</option>
+                            ))}
+                          </optgroup>
                         </select>
                         <Input
                           value={it.description}
@@ -585,7 +723,16 @@ function InvoiceDetail({
               ))}
             </tbody>
           </table>
+          {editedItems.length === 0 ? (
+            <p className="p-4 text-center text-muted-foreground">Sem linhas. Adicione as linhas de produtos da fatura.</p>
+          ) : null}
         </div>
+        {!readonly ? (
+          <Button type="button" variant="outline" className="mt-2 h-11 gap-2" onClick={handleAddLine} disabled={addingLine}>
+            {addingLine ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+            Adicionar linha
+          </Button>
+        ) : null}
 
         {!readonly && confirmedWithProduct.length > 0 && (
           <div className="mt-4">
@@ -596,16 +743,17 @@ function InvoiceDetail({
         <div className="mt-4 flex flex-wrap gap-3">
           {!readonly && (
             <>
-
-              <Button type="button" variant="outline" className="h-12 gap-2" onClick={handleExtract} disabled={extracting}>
-                {extracting ? <Loader2 className="size-5 animate-spin" /> : <RefreshCw className="size-5" />}
-                Reextrair
-              </Button>
+              {invoice.file_path ? (
+                <Button type="button" variant="outline" className="h-12 gap-2" onClick={handleExtract} disabled={extracting}>
+                  {extracting ? <Loader2 className="size-5 animate-spin" /> : <RefreshCw className="size-5" />}
+                  Reler linhas (IA)
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 className="h-12 gap-2"
                 onClick={handleConfirm}
-                disabled={confirming || confirmedWithoutProduct || !!confirmedDuplicate || nifInvalid || (isNewSupplier && !newSupplierName.trim()) || editedItems.every((it) => it.status !== "confirmado") || (confirmedWithProduct.length > 0 && (!haccp.signed || (anyRefrigerated && !haccp.tempUnknown && !haccp.temperature.trim())))}
+                disabled={confirming || confirmedWithoutProduct || !!confirmedDuplicate || !!qrCheck?.errors.length || supplierNifMismatch || nifInvalid || (isNewSupplier && !newSupplierName.trim()) || editedItems.every((it) => it.status !== "confirmado") || (confirmedWithProduct.length > 0 && (!haccp.signed || (anyRefrigerated && !haccp.tempUnknown && !haccp.temperature.trim())))}
               >
                 {confirming ? <Loader2 className="size-5 animate-spin" /> : <Check className="size-5" />}
                 Confirmar entradas

@@ -5,7 +5,7 @@
 --  3) Deteção de faturas e ficheiros duplicados
 --  4) Extração aplicada numa só transação (reextrair já não duplica linhas)
 --  5) Fornecedor criado só na confirmação (procurado primeiro pelo NIF)
---  6) Bucket de faturas aceita PDF
+--  6) Bucket de faturas garantido
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
@@ -385,11 +385,7 @@ REVOKE ALL ON FUNCTION public.confirm_invoice(uuid, jsonb, jsonb, jsonb) FROM PU
 GRANT EXECUTE ON FUNCTION public.confirm_invoice(uuid, jsonb, jsonb, jsonb) TO authenticated;
 
 -- ---------------------------------------------------------------------
--- 7) Bucket das faturas (privado) e PDF permitido
+-- 7) Bucket das faturas (privado), caso ainda não exista
 -- ---------------------------------------------------------------------
 INSERT INTO storage.buckets (id, name, public) VALUES ('invoices', 'invoices', false)
 ON CONFLICT (id) DO NOTHING;
-UPDATE storage.buckets
-   SET allowed_mime_types = allowed_mime_types || ARRAY['application/pdf']
- WHERE id = 'invoices' AND allowed_mime_types IS NOT NULL
-   AND NOT ('application/pdf' = ANY (allowed_mime_types));
