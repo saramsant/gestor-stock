@@ -65,6 +65,7 @@ function CleaningChecklistPage() {
     setBusy(true);
     try {
       const { queued } = await submitOrQueue({
+        staffId: me.staff.id,
         kind: "cleaning",
         label: `Limpeza: ${zone.name} (${selected.size} tarefas)`,
         payload: { taskIds: [...selected], zoneId: zone.id, note: note.trim() || null },

@@ -65,20 +65,22 @@ function ResidentExitPage() {
     if (!resident || !product || qty <= 0) return;
     setBusy(true);
     try {
-      const { queued } = await submitOrQueue({
+      const { queued, result } = await submitOrQueue<{ overStock: number }>({
+        staffId: me.staff.id,
         kind: "exit",
         label: `Saída: ${product.name} × ${qty} → ${resident.name}`,
         payload: { items: [{ productId: product.id, quantity: qty }], residentId: resident.id },
       });
       if (queued) toast.info("Sem rede — a saída ficou guardada e será enviada automaticamente.");
       else {
+        if (result?.overStock) toast.warning("Quantidade acima do stock registado — ficou assinalado.");
         await queryClient.invalidateQueries({ queryKey: ["products"] });
         await queryClient.invalidateQueries({ queryKey: ["movements"] });
       }
       setStep("done");
     } catch (e) {
       console.error(e);
-      toast.error("Não foi possível registar a saída. Tente novamente.");
+      toast.error(e instanceof Error && e.message ? e.message : "Não foi possível registar a saída. Tente novamente.");
     } finally {
       setBusy(false);
     }

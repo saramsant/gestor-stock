@@ -18,7 +18,7 @@ const authRoute = getRouteApi("/_authenticated");
 
 function MovementsPage() {
   const { me } = authRoute.useRouteContext();
-  const [f, setF] = useState<{ warehouseId: string; productId: string; staffId: string; residentId: string; type: string; from: string; to: string }>({
+  const [f, setF] = useState<{ warehouseId: string; productId: string; staffId: string; residentId: string; type: string; from: string; to: string; overStock: boolean }>({
     warehouseId: "",
     productId: "",
     staffId: "",
@@ -26,6 +26,7 @@ function MovementsPage() {
     type: "",
     from: "",
     to: "",
+    overStock: false,
   });
 
   const filters: MovementFilters = {
@@ -36,6 +37,7 @@ function MovementsPage() {
     ...(f.type ? { type: f.type as NonNullable<MovementFilters["type"]> } : {}),
     ...(f.from ? { from: new Date(f.from).toISOString() } : {}),
     ...(f.to ? { to: new Date(f.to + "T23:59:59").toISOString() } : {}),
+    ...(f.overStock ? { overStock: true } : {}),
     limit: 500,
   };
 
@@ -56,7 +58,7 @@ function MovementsPage() {
     }
     downloadCsv(
       "movimentos.csv",
-      ["Data/hora", "Tipo", "Armazém", "Produto", "Quantidade (registada)", "Unidade", "Quantidade (stock)", "Unidade stock", "Funcionário", "Utente", "Quarto", "Zona", "Fornecedor", "Preço unit.", "Observação"],
+      ["Data/hora", "Tipo", "Armazém", "Produto", "Quantidade (registada)", "Unidade", "Quantidade (stock)", "Unidade stock", "Funcionário", "Utente", "Quarto", "Zona", "Fornecedor", "Preço unit.", "Acima do stock", "Observação"],
       rows.map((m) => [
         formatDateTime(m.created_at),
         movementLabel(m.type),
@@ -72,6 +74,7 @@ function MovementsPage() {
         m.zone?.name ?? "",
         m.supplier?.name ?? "",
         m.unit_price ?? "",
+        m.over_stock ? "Sim" : "",
         m.note ?? "",
       ]),
     );
@@ -96,6 +99,10 @@ function MovementsPage() {
         <NativeSelect label="Tipo" value={f.type} onChange={(v) => setF({ ...f, type: v })} placeholder="Todos" options={[{ value: "entrada", label: "Entrada" }, { value: "saida", label: "Saída" }, { value: "ajuste", label: "Ajuste" }]} />
         <TextField label="De" type="date" value={f.from} onChange={(v) => setF({ ...f, from: v })} />
         <TextField label="Até" type="date" value={f.to} onChange={(v) => setF({ ...f, to: v })} />
+        <label className="flex min-h-12 items-center gap-2 self-end text-sm font-semibold">
+          <input type="checkbox" checked={f.overStock} onChange={(e) => setF({ ...f, overStock: e.target.checked })} className="size-5 accent-primary" />
+          Só saídas acima do stock
+        </label>
       </div>
 
       <div className="overflow-x-auto rounded-2xl border bg-card shadow-sm">
@@ -118,6 +125,11 @@ function MovementsPage() {
                   <span className={cn("rounded-full px-2 py-0.5 text-xs font-bold uppercase", m.type === "entrada" ? "bg-success/15 text-success" : m.type === "saida" ? "bg-accent/15 text-accent" : "bg-secondary")}>
                     {movementLabel(m.type)}
                   </span>
+                  {m.over_stock ? (
+                    <span className="mt-1 block w-fit rounded-full bg-warning/30 px-2 py-0.5 text-xs font-bold text-warning-foreground">
+                      Acima do stock
+                    </span>
+                  ) : null}
                 </td>
                 <td className="px-4 py-2.5 font-semibold">{m.product?.name}</td>
                 <td className="whitespace-nowrap px-4 py-2.5">

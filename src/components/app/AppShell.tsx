@@ -9,10 +9,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { useOfflineQueue } from "@/lib/offline";
 import { cn } from "@/lib/utils";
 
-function OfflineBanner({ wide }: { wide?: boolean | undefined }) {
-  const { pending, online, busy, syncNow } = useOfflineQueue();
+function OfflineBanner({ wide, staffId }: { wide?: boolean | undefined; staffId: string }) {
+  const { pending, othersPending, online, busy, syncNow } = useOfflineQueue(staffId);
   const queryClient = useQueryClient();
-  if (online && pending.length === 0) return null;
+  if (online && pending.length === 0 && othersPending === 0) return null;
 
   const handleSync = async () => {
     const r = await syncNow();
@@ -31,8 +31,13 @@ function OfflineBanner({ wide }: { wide?: boolean | undefined }) {
         <p className="flex-1 font-semibold">
           {online ? `${pending.length} registo(s) por enviar.` : "Sem ligação à rede. Os registos ficam guardados neste aparelho e serão enviados quando voltar a ligação."}
           {!online && pending.length > 0 ? ` (${pending.length} em espera)` : ""}
+          {othersPending > 0 ? (
+            <span className="block font-normal text-muted-foreground">
+              {othersPending} registo(s) de outro funcionário neste aparelho: serão enviados quando essa pessoa entrar.
+            </span>
+          ) : null}
         </p>
-        {online ? (
+        {online && pending.length > 0 ? (
           <Button size="sm" variant="outline" className="h-10 gap-2" onClick={handleSync} disabled={busy}>
             <RefreshCw className={cn("size-4", busy && "animate-spin")} /> Enviar agora
           </Button>
@@ -154,7 +159,7 @@ export function AppShell({
           </Button>
         </div>
       </header>
-      <OfflineBanner wide={wide} />
+      <OfflineBanner wide={wide} staffId={me.staff.id} />
       <main className={cn("mx-auto w-full flex-1 px-4 py-5", wide ? "max-w-7xl" : "max-w-3xl")}>{children}</main>
     </div>
   );

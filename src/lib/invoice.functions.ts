@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
-import { createReception, haccpSchema, type Finding } from "@/lib/haccp";
+import { haccpSchema, type Finding } from "@/lib/haccp";
 
 const LOVABLE_AI_BASE_URL = "https://ai.gateway.lovable.dev/v1";
 
@@ -247,137 +247,39 @@ const confirmSchema = z.object({
 
 export type ConfirmInvoiceInput = z.input<typeof confirmSchema>;
 
-/** Confirm invoice items and create stock entries for matched products. */
+/**
+ * Confirma a fatura: cabeçalho, linhas, entradas de stock e receções HACCP
+ * numa só transação (função `confirm_invoice`). Se algo falhar, nada fica gravado.
+ */
 export const confirmInvoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: ConfirmInvoiceInput) => confirmSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { supabase } = context;
-
-    const { data: staff } = await supabase
-      .from("staff")
-      .select("id")
-      .eq("auth_user_id", context.userId)
-      .maybeSingle();
-    if (!staff) throw new Error("Funcionário não encontrado");
-
-    const { data: invoice } = await supabase.from("invoices").select("id, status").eq("id", data.invoiceId).single();
-    if (!invoice) throw new Error("Fatura não encontrada");
-    if (invoice.status === "confirmada") throw new Error("Fatura já confirmada");
-
-    // Update invoice header
-    const { error: updError } = await supabase
-      .from("invoices")
-      .update({
-        supplier_id: data.supplierId ?? null,
-        invoice_number: data.invoiceNumber?.trim() || null,
-        invoice_date: data.invoiceDate || null,
-        total_amount: data.totalAmount ?? null,
-        status: "confirmada",
-      })
-      .eq("id", data.invoiceId);
-    if (updError) throw updError;
-
-    // Update each item and create stock entries for confirmed ones
-    const confirmedItems = data.items.filter((it) => it.status === "confirmado");
-    const productIds = confirmedItems.map((it) => it.productId).filter(Boolean) as string[];
-    const { data: products } = await supabase
-      .from("products")
-      .select("id, warehouse_id, purchase_to_stock, purchase_unit, stock_unit, refrigerated")
-      .in("id", productIds);
-    const productMap = new Map((products ?? []).map((p) => [p.id, p]));
-
-    const normalize = (s: string) =>
-      s
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "");
-
-    if (data.haccp) {
-      const needsTemp = confirmedItems.some((it) => it.productId && productMap.get(it.productId)?.refrigerated);
-      if (needsTemp && data.haccp.transportTemperature == null && !data.haccp.temperatureUnknown)
-        throw new Error("Há produtos refrigerados: indique a temperatura de transporte (ou marque «sem informação»)");
-    }
-
-    const movements: any[] = [];
-    for (const item of confirmedItems) {
-      if (!item.productId) continue;
-      const p = productMap.get(item.productId);
-      if (!p) continue;
-
-      const factor = normalize(item.unit || "") === normalize(p.purchase_unit) ? Number(p.purchase_to_stock) || 1 : 1;
-      const qty = item.quantity;
-      const stockQty = qty * factor;
-      const unitPrice = item.unitPrice ?? (item.totalPrice ? item.totalPrice / qty : null);
-      const pricePerStockUnit = unitPrice != null ? unitPrice / factor : null;
-
-      movements.push({
-        product_id: p.id,
-        warehouse_id: p.warehouse_id,
-        type: "entrada" as const,
-        quantity: stockQty,
-        input_quantity: qty,
-        input_unit: item.unit || p.purchase_unit,
-        staff_id: staff.id,
-        supplier_id: data.supplierId ?? null,
-        invoice_id: data.invoiceId,
-        unit_price: pricePerStockUnit,
-        lot: item.lot?.trim() || null,
-        expiry_date: item.expiryDate || null,
-        note: null,
-      });
-
-      if (pricePerStockUnit != null) {
-        await supabase.from("products").update({ last_price: pricePerStockUnit }).eq("id", p.id);
-      }
-    }
-
-    let findings: Finding[] = [];
-    if (movements.length > 0) {
-      const { data: inserted, error: movError } = await supabase
-        .from("stock_movements")
-        .insert(movements)
-        .select("id, product_id, lot, expiry_date");
-      if (movError) throw movError;
-
-      if (data.haccp) {
-        for (const m of inserted ?? []) {
-          const p = productMap.get(m.product_id);
-          const r = await createReception(supabase, {
-            movementId: m.id,
-            invoiceId: data.invoiceId,
-            productId: m.product_id,
-            supplierId: data.supplierId ?? null,
-            staffId: staff.id,
-            refrigerated: p?.refrigerated ?? false,
-            lot: m.lot,
-            expiryDate: m.expiry_date,
-            haccp: data.haccp,
-          });
-          findings = findings.concat(r.findings);
-        }
-      }
-    }
-
-    // Update all item statuses
-    for (const item of data.items) {
-      await supabase
-        .from("invoice_items")
-        .update({
-          product_id: item.productId ?? null,
-          description: item.description.trim(),
-          quantity: item.quantity,
-          unit: item.unit,
-          unit_price: item.unitPrice ?? null,
-          total_price: item.totalPrice ?? null,
-          lot: item.lot?.trim() || null,
-          expiry_date: item.expiryDate || null,
-          status: item.status,
-        })
-        .eq("id", item.itemId);
-    }
-
-    return { ok: true as const, movementCount: movements.length, findings };
+    const { data: res, error } = await context.supabase.rpc("confirm_invoice", {
+      _invoice_id: data.invoiceId,
+      _header: {
+        supplierId: data.supplierId ?? null,
+        invoiceNumber: data.invoiceNumber ?? null,
+        invoiceDate: data.invoiceDate ?? null,
+        totalAmount: data.totalAmount ?? null,
+      },
+      _items: data.items.map((it) => ({
+        itemId: it.itemId,
+        productId: it.productId ?? null,
+        description: it.description,
+        quantity: it.quantity,
+        unit: it.unit,
+        unitPrice: it.unitPrice ?? null,
+        totalPrice: it.totalPrice ?? null,
+        lot: it.lot ?? null,
+        expiryDate: it.expiryDate ?? null,
+        status: it.status,
+      })),
+      ...(data.haccp ? { _haccp: data.haccp } : {}),
+    });
+    if (error) throw new Error(error.message);
+    const r = res as unknown as { movementCount: number; findings: Finding[] };
+    return { ok: true as const, movementCount: r.movementCount, findings: r.findings };
   });
 
 const cancelSchema = z.object({

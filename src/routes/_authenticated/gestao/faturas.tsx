@@ -292,7 +292,7 @@ function InvoiceDetail({
       await queryClient.invalidateQueries({ queryKey: ["movements"] });
     } catch (err) {
       console.error(err);
-      toast.error("Erro ao confirmar fatura");
+      toast.error(err instanceof Error && err.message ? err.message : "Erro ao confirmar fatura");
     } finally {
       setConfirming(false);
     }
@@ -318,7 +318,9 @@ function InvoiceDetail({
 
   if (!invoice) return null;
 
-  const unmatched = editedItems.filter((it) => it.status === "pendente" && !it.product_id).length;
+  const unmatched = editedItems.filter((it) => it.status !== "ignorado" && !it.product_id).length;
+  // Linhas marcadas para dar entrada mas sem produto: a confirmação seria recusada.
+  const confirmedWithoutProduct = editedItems.some((it) => it.status === "confirmado" && !it.product_id);
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4">
@@ -473,7 +475,7 @@ function InvoiceDetail({
                 type="button"
                 className="h-12 gap-2"
                 onClick={handleConfirm}
-                disabled={confirming || editedItems.every((it) => it.status !== "confirmado") || (confirmedWithProduct.length > 0 && (!haccp.signed || (anyRefrigerated && !haccp.tempUnknown && !haccp.temperature.trim())))}
+                disabled={confirming || confirmedWithoutProduct || editedItems.every((it) => it.status !== "confirmado") || (confirmedWithProduct.length > 0 && (!haccp.signed || (anyRefrigerated && !haccp.tempUnknown && !haccp.temperature.trim())))}
               >
                 {confirming ? <Loader2 className="size-5 animate-spin" /> : <Check className="size-5" />}
                 Confirmar entradas

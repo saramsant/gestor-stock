@@ -5,14 +5,30 @@ import { recordCleaning, recordTemperature } from "@/lib/haccp.functions";
 /**
  * Fila local (offline) de registos feitos sem rede.
  * Guardada em localStorage e enviada assim que houver ligação.
+ *
+ * Regras:
+ *  - Cada operação tem um id gerado no aparelho, enviado como `clientOpId`;
+ *    o servidor ignora reenvios da mesma operação (sem duplicados).
+ *  - Cada operação pertence a quem a fez (`staffId`) e só é enviada na
+ *    sessão dessa pessoa — num aparelho partilhado, se a sessão terminar
+ *    por inatividade, os registos não passam para o nome de outra pessoa.
  */
 
 const KEY = "stocks.offline.queue.v1";
 
-export type PendingOp =
-  | { id: string; createdAt: string; kind: "exit"; label: string; payload: ExitInput }
-  | { id: string; createdAt: string; kind: "temperature"; label: string; payload: { equipmentId: string; temperature: number; note?: string | null } }
-  | { id: string; createdAt: string; kind: "cleaning"; label: string; payload: { taskIds: string[]; zoneId?: string | null; note?: string | null } };
+type ExitPayload = Omit<ExitInput, "clientOpId">;
+type TemperaturePayload = { equipmentId: string; temperature: number; note?: string | null };
+type CleaningPayload = { taskIds: string[]; zoneId?: string | null; note?: string | null };
+
+type OpBody =
+  | { kind: "exit"; label: string; payload: ExitPayload }
+  | { kind: "temperature"; label: string; payload: TemperaturePayload }
+  | { kind: "cleaning"; label: string; payload: CleaningPayload };
+
+/** `staffId: null` só existe em registos guardados antes desta versão. */
+export type PendingOp = OpBody & { id: string; createdAt: string; staffId: string | null };
+
+export type NewOp = OpBody & { staffId: string };
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -25,7 +41,8 @@ export function listPending(): PendingOp[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as PendingOp[]) : [];
+    const ops = raw ? (JSON.parse(raw) as Array<PendingOp & { staffId?: string | null }>) : [];
+    return ops.map((o) => ({ ...o, staffId: o.staffId ?? null }));
   } catch {
     return [];
   }
@@ -40,40 +57,43 @@ function write(ops: PendingOp[]) {
   emit();
 }
 
-export function enqueue(op: Omit<PendingOp, "id" | "createdAt"> & { id?: string }): PendingOp {
-  const full = { ...op, id: op.id ?? crypto.randomUUID(), createdAt: new Date().toISOString() } as PendingOp;
-  write([...listPending(), full]);
-  return full;
+function enqueue(op: PendingOp) {
+  write([...listPending().filter((o) => o.id !== op.id), op]);
 }
 
 function removeOp(id: string) {
   write(listPending().filter((o) => o.id !== id));
 }
 
+/** Pode ser enviada nesta sessão? */
+function belongsTo(op: PendingOp, staffId: string) {
+  return op.staffId === null || op.staffId === staffId;
+}
+
 async function send(op: PendingOp) {
-  if (op.kind === "exit") return registerExits({ data: op.payload });
-  if (op.kind === "temperature") return recordTemperature({ data: op.payload });
-  return recordCleaning({ data: op.payload });
+  if (op.kind === "exit") return registerExits({ data: { ...op.payload, clientOpId: op.id } });
+  if (op.kind === "temperature") return recordTemperature({ data: { ...op.payload, clientOpId: op.id } });
+  return recordCleaning({ data: { ...op.payload, clientOpId: op.id } });
 }
 
 /** Erro de rede (vale a pena voltar a tentar) vs. erro de dados (descartar). */
 function isNetworkError(e: unknown) {
   if (typeof navigator !== "undefined" && !navigator.onLine) return true;
   const msg = e instanceof Error ? e.message : String(e);
-  return /fetch|network|offline|Load failed|timeout|ECONN/i.test(msg);
+  return /fetch|network|offline|Load failed|timeout|ECONN|Failed to fetch/i.test(msg);
 }
 
 let syncing = false;
 
-/** Tenta enviar tudo o que está em fila. Devolve quantos foram enviados e quantos falharam. */
-export async function syncPending(): Promise<{ sent: number; failed: number; discarded: number }> {
+/** Envia o que está em fila e pertence a `staffId`. */
+export async function syncPending(staffId: string): Promise<{ sent: number; failed: number; discarded: number }> {
   if (syncing) return { sent: 0, failed: 0, discarded: 0 };
   syncing = true;
   let sent = 0;
   let failed = 0;
   let discarded = 0;
   try {
-    for (const op of listPending()) {
+    for (const op of listPending().filter((o) => belongsTo(o, staffId))) {
       try {
         await send(op);
         removeOp(op.id);
@@ -96,50 +116,53 @@ export async function syncPending(): Promise<{ sent: number; failed: number; dis
 
 /**
  * Envia agora; se não houver rede, guarda localmente.
- * Devolve `queued: true` quando ficou por enviar.
+ * O id da operação é criado antes da primeira tentativa e mantido na fila,
+ * para que um reenvio nunca duplique o registo.
  */
-export async function submitOrQueue(op: Omit<PendingOp, "id" | "createdAt">): Promise<{ queued: boolean }> {
+export async function submitOrQueue<R = unknown>(op: NewOp): Promise<{ queued: boolean; result?: R }> {
+  const full = { ...op, id: crypto.randomUUID(), createdAt: new Date().toISOString() } as PendingOp;
   const offline = typeof navigator !== "undefined" && !navigator.onLine;
   if (offline) {
-    enqueue(op);
+    enqueue(full);
     return { queued: true };
   }
   try {
-    await send({ ...op, id: crypto.randomUUID(), createdAt: new Date().toISOString() } as PendingOp);
-    return { queued: false };
+    const result = (await send(full)) as R;
+    return { queued: false, result };
   } catch (e) {
     if (isNetworkError(e)) {
-      enqueue(op);
+      enqueue(full);
       return { queued: true };
     }
     throw e;
   }
 }
 
-/** Estado da ligação + fila pendente, com sincronização automática. */
-export function useOfflineQueue() {
-  const [pending, setPending] = useState<PendingOp[]>([]);
+/** Estado da ligação + fila pendente do funcionário atual, com sincronização automática. */
+export function useOfflineQueue(staffId: string) {
+  const [all, setAll] = useState<PendingOp[]>([]);
   const [online, setOnline] = useState(true);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const refresh = () => setPending(listPending());
+    const refresh = () => setAll(listPending());
     refresh();
     setOnline(navigator.onLine);
     listeners.add(refresh);
 
+    const hasMine = () => listPending().some((o) => belongsTo(o, staffId));
     const goOnline = () => {
       setOnline(true);
-      void syncPending();
+      void syncPending(staffId);
     };
     const goOffline = () => setOnline(false);
     window.addEventListener("online", goOnline);
     window.addEventListener("offline", goOffline);
     const t = setInterval(() => {
-      if (navigator.onLine && listPending().length > 0) void syncPending();
+      if (navigator.onLine && hasMine()) void syncPending(staffId);
     }, 30_000);
 
-    if (navigator.onLine && listPending().length > 0) void syncPending();
+    if (navigator.onLine && hasMine()) void syncPending(staffId);
 
     return () => {
       listeners.delete(refresh);
@@ -147,16 +170,20 @@ export function useOfflineQueue() {
       window.removeEventListener("offline", goOffline);
       clearInterval(t);
     };
-  }, []);
+  }, [staffId]);
 
   const syncNow = useCallback(async () => {
     setBusy(true);
     try {
-      return await syncPending();
+      return await syncPending(staffId);
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [staffId]);
 
-  return { pending, online, busy, syncNow };
+  const pending = all.filter((o) => belongsTo(o, staffId));
+  /** Registos de outras pessoas neste aparelho, à espera que essas pessoas entrem. */
+  const othersPending = all.length - pending.length;
+
+  return { pending, othersPending, online, busy, syncNow };
 }

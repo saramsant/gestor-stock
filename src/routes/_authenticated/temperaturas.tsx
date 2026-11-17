@@ -59,6 +59,7 @@ function TemperaturesPage() {
               open={open === e.id}
               onToggle={() => setOpen(open === e.id ? null : e.id)}
               onSaved={() => setOpen(null)}
+              staffId={me.staff.id}
             />
           ))}
         </ul>
@@ -73,7 +74,9 @@ function EquipmentCard({
   open,
   onToggle,
   onSaved,
+  staffId,
 }: {
+  staffId: string;
   equipment: Equipment;
   readings: TemperatureRow[];
   open: boolean;
@@ -99,6 +102,7 @@ function EquipmentCard({
     setBusy(true);
     try {
       const { queued } = await submitOrQueue({
+        staffId,
         kind: "temperature",
         label: `Temperatura: ${equipment.name} ${num}°C`,
         payload: { equipmentId: equipment.id, temperature: num, note: note.trim() || null },

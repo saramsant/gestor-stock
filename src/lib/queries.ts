@@ -146,6 +146,8 @@ export type MovementFilters = {
   type?: Database["public"]["Enums"]["movement_type"];
   from?: string;
   to?: string;
+  /** Só saídas registadas acima do stock disponível. */
+  overStock?: boolean;
   limit?: number;
 };
 
@@ -167,6 +169,7 @@ export const movementsQuery = (filters: MovementFilters) =>
       if (filters.type) q = q.eq("type", filters.type);
       if (filters.from) q = q.gte("created_at", filters.from);
       if (filters.to) q = q.lte("created_at", filters.to);
+      if (filters.overStock) q = q.eq("over_stock", true);
       const { data, error } = await q;
       if (error) throw error;
       return (data ?? []) as unknown as MovementRow[];

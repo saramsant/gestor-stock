@@ -80,53 +80,15 @@ export const saveCountLine = createServerFn({ method: "POST" })
 
 /**
  * Fecha o inventário. Para cada diferença cria um movimento de ajuste,
- * acertando o stock ao que foi realmente contado.
+ * acertando o stock ao que foi realmente contado (função `close_inventory`,
+ * numa só transação).
  */
 export const closeInventoryCount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { countId: string }) => z.object({ countId: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
-    const { supabase } = context;
-    const staffId = await currentStaffId(context);
-
-    const { data: count, error: cErr } = await supabase
-      .from("inventory_counts")
-      .select("id, warehouse_id, closed_at")
-      .eq("id", data.countId)
-      .single();
-    if (cErr || !count) throw new Error("Inventário não encontrado");
-    if (count.closed_at) throw new Error("Este inventário já está fechado");
-
-    const { data: lines, error: lErr } = await supabase
-      .from("inventory_count_lines")
-      .select("id, product_id, counted, difference, product:products(stock_unit)")
-      .eq("count_id", data.countId)
-      .not("counted", "is", null);
-    if (lErr) throw lErr;
-
-    const adjustments = (lines ?? []).filter((l: any) => Number(l.difference) !== 0);
-    if (adjustments.length > 0) {
-      const { error: mErr } = await supabase.from("stock_movements").insert(
-        adjustments.map((l: any) => ({
-          product_id: l.product_id,
-          warehouse_id: count.warehouse_id,
-          type: "ajuste" as const,
-          quantity: Number(l.difference),
-          input_quantity: Math.abs(Number(l.difference)),
-          input_unit: l.product?.stock_unit ?? "unidade",
-          staff_id: staffId,
-          batch_id: data.countId,
-          note: `Inventário físico — acerto de ${Number(l.difference) > 0 ? "sobra" : "quebra"}`,
-        })),
-      );
-      if (mErr) throw mErr;
-    }
-
-    const { error } = await supabase
-      .from("inventory_counts")
-      .update({ closed_at: new Date().toISOString() })
-      .eq("id", data.countId);
-    if (error) throw error;
-
-    return { ok: true as const, counted: (lines ?? []).length, adjusted: adjustments.length };
+    const { data: res, error } = await context.supabase.rpc("close_inventory", { _count_id: data.countId });
+    if (error) throw new Error(error.message);
+    const r = res as unknown as { counted: number; adjusted: number };
+    return { ok: true as const, counted: r.counted, adjusted: r.adjusted };
   });

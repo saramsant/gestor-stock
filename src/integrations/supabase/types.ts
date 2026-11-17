@@ -203,6 +203,38 @@ export type Database = {
           },
         ]
       }
+      client_ops: {
+        Row: {
+          created_at: string
+          id: string
+          kind: string
+          result: Json | null
+          staff_id: string
+        }
+        Insert: {
+          created_at?: string
+          id: string
+          kind: string
+          result?: Json | null
+          staff_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          kind?: string
+          result?: Json | null
+          staff_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "client_ops_staff_id_fkey"
+            columns: ["staff_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       equipment: {
         Row: {
           active: boolean
@@ -889,6 +921,7 @@ export type Database = {
         Row: {
           accounting_export_id: string | null
           batch_id: string | null
+          client_op_id: string | null
           created_at: string
           expiry_date: string | null
           id: string
@@ -897,6 +930,7 @@ export type Database = {
           invoice_id: string | null
           lot: string | null
           note: string | null
+          over_stock: boolean
           product_id: string
           quantity: number
           resident_id: string | null
@@ -911,6 +945,7 @@ export type Database = {
         Insert: {
           accounting_export_id?: string | null
           batch_id?: string | null
+          client_op_id?: string | null
           created_at?: string
           expiry_date?: string | null
           id?: string
@@ -919,6 +954,7 @@ export type Database = {
           invoice_id?: string | null
           lot?: string | null
           note?: string | null
+          over_stock?: boolean
           product_id: string
           quantity: number
           resident_id?: string | null
@@ -933,6 +969,7 @@ export type Database = {
         Update: {
           accounting_export_id?: string | null
           batch_id?: string | null
+          client_op_id?: string | null
           created_at?: string
           expiry_date?: string | null
           id?: string
@@ -941,6 +978,7 @@ export type Database = {
           invoice_id?: string | null
           lot?: string | null
           note?: string | null
+          over_stock?: boolean
           product_id?: string
           quantity?: number
           resident_id?: string | null
@@ -1141,6 +1179,11 @@ export type Database = {
         Args: { _invoice_id: string; _reason?: string }
         Returns: number
       }
+      close_inventory: { Args: { _count_id: string }; Returns: Json }
+      confirm_invoice: {
+        Args: { _haccp?: Json; _header: Json; _invoice_id: string; _items: Json }
+        Returns: Json
+      }
       current_staff_id: { Args: never; Returns: string }
       get_product_stock: {
         Args: never
@@ -1161,6 +1204,39 @@ export type Database = {
         Args: { _exclude_staff?: string; _pin: string }
         Returns: boolean
       }
+      record_cleaning: {
+        Args: { _client_op_id?: string; _note?: string; _task_ids: string[]; _zone_id?: string }
+        Returns: Json
+      }
+      record_temperature: {
+        Args: { _client_op_id?: string; _equipment_id: string; _note?: string; _temperature: number }
+        Returns: Json
+      }
+      register_entry: {
+        Args: {
+          _expiry?: string
+          _haccp?: Json
+          _lot?: string
+          _note?: string
+          _product_id: string
+          _quantity: number
+          _supplier_id?: string
+          _unit?: string
+          _unit_price?: number
+        }
+        Returns: Json
+      }
+      register_exits: {
+        Args: {
+          _client_op_id?: string
+          _items: Json
+          _note?: string
+          _resident_id?: string
+          _zone_id?: string
+        }
+        Returns: Json
+      }
+      stock_of: { Args: { _product_id: string }; Returns: number }
       verify_pin: { Args: { _pin: string }; Returns: string }
     }
     Enums: {
