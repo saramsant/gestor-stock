@@ -5,6 +5,7 @@
  * Variáveis de ambiente:
  *  - ANTHROPIC_API_KEY   obrigatória — chave da conta da empresa (console.anthropic.com)
  *  - INVOICE_AI_MODEL    opcional (por omissão "claude-opus-5-5")
+ *  - ANTHROPIC_WORKSPACE_ID  opcional — só para chaves que não pertencem a um workspace
  *  - ANTHROPIC_BASE_URL  opcional (só para testes)
  */
 import Anthropic from "@anthropic-ai/sdk";
@@ -56,7 +57,15 @@ export async function readInvoiceWithClaude(file: InvoiceFile): Promise<Extracte
   const apiKey = process.env["ANTHROPIC_API_KEY"];
   if (!apiKey) throw new InvoiceAiError("ANTHROPIC_API_KEY não configurada no servidor");
   const baseURL = process.env["ANTHROPIC_BASE_URL"];
-  const client = new Anthropic({ apiKey, ...(baseURL ? { baseURL } : {}), timeout: 120_000, maxRetries: 2 });
+  // Chaves que não pertencem a um workspace precisam de indicar qual usar.
+  const workspaceId = process.env["ANTHROPIC_WORKSPACE_ID"];
+  const client = new Anthropic({
+    apiKey,
+    ...(baseURL ? { baseURL } : {}),
+    ...(workspaceId ? { defaultHeaders: { "anthropic-workspace-id": workspaceId } } : {}),
+    timeout: 120_000,
+    maxRetries: 2,
+  });
 
   const source: Anthropic.Beta.BetaContentBlockParam = isPdf(file.mimeType)
     ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: file.base64 } }
