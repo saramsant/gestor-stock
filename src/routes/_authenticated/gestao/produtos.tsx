@@ -16,6 +16,7 @@ import { categoriesQuery, productsQuery, warehousesQuery, type ProductWithStock 
 import { formatMoney, downloadCsv } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { BarcodeButton } from "@/components/app/BarcodeButton";
+import { UnitSelect } from "@/components/app/UnitSelect";
 import { shrinkImage } from "@/lib/qr-scan";
 
 export const Route = createFileRoute("/_authenticated/gestao/produtos")({
@@ -270,9 +271,9 @@ function ProductsPage() {
               <fieldset className="rounded-2xl border bg-secondary/40 p-4">
                 <legend className="px-1 text-sm font-bold">Unidades e conversão</legend>
                 <div className="grid gap-4 sm:grid-cols-3">
-                  <TextField label="Unidade de compra" hint="Como vem na fatura" value={form.purchase_unit} onChange={(v) => setForm({ ...form, purchase_unit: v })} placeholder="caixa" />
-                  <TextField label="Unidade de stock" hint="Como é contado" value={form.stock_unit} onChange={(v) => setForm({ ...form, stock_unit: v })} placeholder="pacote" />
-                  <TextField label="Unidade de consumo" hint="Como é dado de baixa" value={form.consumption_unit} onChange={(v) => setForm({ ...form, consumption_unit: v })} placeholder="unidade" />
+                  <UnitSelect label="Unidade de compra" hint="Como vem na fatura" value={form.purchase_unit} onChange={(v) => setForm({ ...form, purchase_unit: v })} />
+                  <UnitSelect label="Unidade de stock" hint="Como é contado" value={form.stock_unit} onChange={(v) => setForm({ ...form, stock_unit: v })} />
+                  <UnitSelect label="Unidade de consumo" hint="Como é dado de baixa" value={form.consumption_unit} onChange={(v) => setForm({ ...form, consumption_unit: v })} />
                   <TextField label={`1 ${form.purchase_unit || "compra"} = quantas ${form.stock_unit || "stock"}?`} value={form.purchase_to_stock} onChange={(v) => setForm({ ...form, purchase_to_stock: v })} inputMode="decimal" />
                   <TextField label={`1 ${form.stock_unit || "stock"} = quantas ${form.consumption_unit || "consumo"}?`} value={form.stock_to_consumption} onChange={(v) => setForm({ ...form, stock_to_consumption: v })} inputMode="decimal" />
                   <TextField label={`Stock mínimo (${form.stock_unit || "stock"})`} value={form.min_stock} onChange={(v) => setForm({ ...form, min_stock: v })} inputMode="decimal" />

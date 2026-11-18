@@ -15,6 +15,32 @@ import { recordCleaning, recordTemperature } from "@/lib/haccp.functions";
  */
 
 const KEY = "stocks.offline.queue.v1";
+/** Registos que o servidor recusou ao sincronizar (ex.: stock insuficiente) — mostrados a quem os fez. */
+const REJECTED_KEY = "stocks.offline.rejected.v1";
+
+export type RejectedOp = { id: string; label: string; error: string; createdAt: string; staffId: string | null };
+
+function listRejected(): RejectedOp[] {
+  if (typeof window === "undefined") return [];
+  try {
+    return JSON.parse(window.localStorage.getItem(REJECTED_KEY) || "[]") as RejectedOp[];
+  } catch {
+    return [];
+  }
+}
+
+function writeRejected(items: RejectedOp[]) {
+  try {
+    window.localStorage.setItem(REJECTED_KEY, JSON.stringify(items.slice(-50)));
+  } catch {
+    /* ignorar */
+  }
+  emit();
+}
+
+export function dismissRejected(id: string) {
+  writeRejected(listRejected().filter((r) => r.id !== id));
+}
 
 type ExitPayload = Omit<ExitInput, "clientOpId">;
 type TemperaturePayload = { equipmentId: string; temperature: number; note?: string | null };
@@ -104,6 +130,10 @@ export async function syncPending(staffId: string): Promise<{ sent: number; fail
           break; // sem rede: parar e tentar mais tarde
         }
         console.error("Registo offline rejeitado", op, e);
+        writeRejected([
+          ...listRejected(),
+          { id: op.id, label: op.label, error: e instanceof Error ? e.message : String(e), createdAt: op.createdAt, staffId: op.staffId },
+        ]);
         removeOp(op.id);
         discarded++;
       }
@@ -141,11 +171,15 @@ export async function submitOrQueue<R = unknown>(op: NewOp): Promise<{ queued: b
 /** Estado da ligação + fila pendente do funcionário atual, com sincronização automática. */
 export function useOfflineQueue(staffId: string) {
   const [all, setAll] = useState<PendingOp[]>([]);
+  const [rejectedAll, setRejectedAll] = useState<RejectedOp[]>([]);
   const [online, setOnline] = useState(true);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const refresh = () => setAll(listPending());
+    const refresh = () => {
+      setAll(listPending());
+      setRejectedAll(listRejected());
+    };
     refresh();
     setOnline(navigator.onLine);
     listeners.add(refresh);
@@ -185,5 +219,7 @@ export function useOfflineQueue(staffId: string) {
   /** Registos de outras pessoas neste aparelho, à espera que essas pessoas entrem. */
   const othersPending = all.length - pending.length;
 
-  return { pending, othersPending, online, busy, syncNow };
+  const rejected = rejectedAll.filter((r) => r.staffId === null || r.staffId === staffId);
+
+  return { pending, othersPending, rejected, online, busy, syncNow };
 }

@@ -12,6 +12,7 @@ import {
   StockWarning,
   SuccessScreen,
   SummaryRow,
+  exceedsStock,
   formatQty,
 } from "@/components/app/exit-ui";
 import { hasRole } from "@/lib/auth-client";
@@ -55,7 +56,7 @@ function CleaningExitPage() {
     if (!product || qty <= 0) return;
     setBusy(true);
     try {
-      const { queued, result } = await submitOrQueue<{ overStock: number }>({
+      const { queued } = await submitOrQueue({
         staffId: me.staff.id,
         kind: "exit",
         label: `Saída limpeza: ${product.name} × ${qty}${zone ? ` → ${zone.name}` : ""}`,
@@ -63,7 +64,6 @@ function CleaningExitPage() {
       });
       if (queued) toast.info("Sem rede — a saída ficou guardada e será enviada automaticamente.");
       else {
-        if (result?.overStock) toast.warning("Quantidade acima do stock registado — ficou assinalado.");
         await queryClient.invalidateQueries({ queryKey: ["products"] });
         await queryClient.invalidateQueries({ queryKey: ["movements"] });
       }
@@ -110,7 +110,7 @@ function CleaningExitPage() {
             <Button variant="outline" className="h-14 rounded-2xl text-lg" onClick={() => setStep("product")}>
               Voltar
             </Button>
-            <Button className="h-14 rounded-2xl text-lg" disabled={qty <= 0} onClick={() => setStep("zone")}>
+            <Button className="h-14 rounded-2xl text-lg" disabled={qty <= 0 || exceedsStock(product, qty)} onClick={() => setStep("zone")}>
               Seguinte
             </Button>
           </div>

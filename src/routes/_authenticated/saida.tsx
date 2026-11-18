@@ -13,6 +13,7 @@ import {
   StockWarning,
   SuccessScreen,
   SummaryRow,
+  exceedsStock,
   formatQty,
 } from "@/components/app/exit-ui";
 import { hasRole } from "@/lib/auth-client";
@@ -65,7 +66,7 @@ function ResidentExitPage() {
     if (!resident || !product || qty <= 0) return;
     setBusy(true);
     try {
-      const { queued, result } = await submitOrQueue<{ overStock: number }>({
+      const { queued } = await submitOrQueue({
         staffId: me.staff.id,
         kind: "exit",
         label: `Saída: ${product.name} × ${qty} → ${resident.name}`,
@@ -73,7 +74,6 @@ function ResidentExitPage() {
       });
       if (queued) toast.info("Sem rede — a saída ficou guardada e será enviada automaticamente.");
       else {
-        if (result?.overStock) toast.warning("Quantidade acima do stock registado — ficou assinalado.");
         await queryClient.invalidateQueries({ queryKey: ["products"] });
         await queryClient.invalidateQueries({ queryKey: ["movements"] });
       }
@@ -151,7 +151,7 @@ function ResidentExitPage() {
             <Button variant="outline" className="h-14 rounded-2xl text-lg" onClick={() => setStep("product")}>
               Voltar
             </Button>
-            <Button className="h-14 rounded-2xl text-lg" disabled={qty <= 0} onClick={() => setStep("confirm")}>
+            <Button className="h-14 rounded-2xl text-lg" disabled={qty <= 0 || exceedsStock(product, qty)} onClick={() => setStep("confirm")}>
               Seguinte
             </Button>
           </div>

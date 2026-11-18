@@ -11,6 +11,7 @@ import {
   StepHeader,
   StockWarning,
   SuccessScreen,
+  exceedsStock,
   formatQty,
 } from "@/components/app/exit-ui";
 import { hasRole } from "@/lib/auth-client";
@@ -52,7 +53,7 @@ function KitchenExitPage() {
   };
 
   const saveItem = () => {
-    if (!editing) return;
+    if (!editing || exceedsStock(editing, qty)) return;
     setCart((c) => {
       const rest = c.filter((x) => x.product.id !== editing.id);
       return qty > 0 ? [...rest, { product: editing, qty }] : rest;
@@ -70,7 +71,7 @@ function KitchenExitPage() {
     if (cart.length === 0) return;
     setBusy(true);
     try {
-      const { queued, result } = await submitOrQueue<{ count: number; overStock: number }>({
+      const { queued } = await submitOrQueue({
         staffId: me.staff.id,
         kind: "exit",
         label: `Saída cozinha: ${cart.length} produto(s)`,
@@ -79,7 +80,6 @@ function KitchenExitPage() {
       setDoneCount(cart.length);
       if (queued) toast.info("Sem rede — a saída ficou guardada e será enviada automaticamente.");
       else {
-        if (result?.overStock) toast.warning(`${result.overStock} produto(s) acima do stock registado — ficou assinalado.`);
         await queryClient.invalidateQueries({ queryKey: ["products"] });
         await queryClient.invalidateQueries({ queryKey: ["movements"] });
       }
@@ -130,7 +130,7 @@ function KitchenExitPage() {
             <Button variant="outline" className="h-14 rounded-2xl text-lg" onClick={() => setEditing(null)}>
               Cancelar
             </Button>
-            <Button className="h-14 rounded-2xl text-lg" onClick={saveItem}>
+            <Button className="h-14 rounded-2xl text-lg" onClick={saveItem} disabled={exceedsStock(editing, qty)}>
               {qty > 0 ? "Adicionar" : "Remover"}
             </Button>
           </div>

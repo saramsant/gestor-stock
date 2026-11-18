@@ -39,6 +39,8 @@ import { DEFAULT_HACCP_LIMITS, evaluateHaccp, type Finding } from "@/lib/haccp";
 import { appSettingsQuery, invoicesQuery, invoiceDetailQuery, productsQuery, suppliersQuery, warehousesQuery, type InvoiceItemWithProduct, type ProductWithStock, type Supplier } from "@/lib/queries";
 import { createInvoice, extractInvoice, confirmInvoice, cancelInvoice, type ExtractInvoiceResult } from "@/lib/invoice.functions";
 import { QrScanner } from "@/components/app/QrScanner";
+import { UnitSelect } from "@/components/app/UnitSelect";
+import { canonicalUnit, unitLabel } from "@/lib/units";
 import { useStepUp } from "@/components/app/StepUpDialog";
 import { decodeQrFromFile, decodeQrFromPdf, shrinkImage } from "@/lib/qr-scan";
 import { crossCheck, documentLabel, parseAtQr, validateAtQr, type AtQrData } from "@/lib/at-qr";
@@ -433,6 +435,19 @@ function InvoiceDetail({
     return out;
   }, [confirmedWithProduct.map((i) => `${i.id}:${i.product_id}:${i.expiry_date}`).join(","), haccp.temperature, haccp.tempUnknown, haccp.packaging, products, limits]);
 
+  /**
+   * Unidade da linha: a de compra ou a de stock do produto. Se a fatura disser
+   * outra coisa («CX», «un», nada), escolhe a que lhe corresponde; na dúvida, a de stock.
+   */
+  const lineUnit = (it: InvoiceItemWithProduct) => {
+    const p = products.find((x) => x.id === it.product_id);
+    if (!p) return it.unit;
+    if (it.unit === p.purchase_unit || it.unit === p.stock_unit) return it.unit;
+    const c = canonicalUnit(it.unit);
+    if (c && c === canonicalUnit(p.purchase_unit)) return p.purchase_unit;
+    return p.stock_unit;
+  };
+
   const updateItem = (id: string, patch: Partial<InvoiceItemWithProduct>) => {
     setEditedItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
   };
@@ -485,7 +500,7 @@ function InvoiceDetail({
             productId: it.product_id ?? null,
             description: it.description.trim() || products.find((p) => p.id === it.product_id)?.name || "Linha",
             quantity: Number(it.quantity),
-            unit: it.unit,
+            unit: lineUnit(it),
             unitPrice: it.unit_price != null ? Number(it.unit_price) : null,
             totalPrice: it.total_price != null ? Number(it.total_price) : null,
             lot: it.lot ?? null,
@@ -694,9 +709,11 @@ function InvoiceDetail({
                           <Button type="button" variant="outline" size="sm" className="mt-1 h-9 gap-1" onClick={() => setCreatingFor(it)}>
                             <Plus className="size-4" /> Criar produto
                           </Button>
-                        ) : it.match_source === "memoria" && items.find((x) => x.id === it.id)?.product_id === it.product_id ? (
+                        ) : (it.match_source === "memoria" || it.match_source === "codigo_barras") &&
+                          items.find((x) => x.id === it.id)?.product_id === it.product_id ? (
                           <span className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground">
-                            <Sparkles className="size-3.5" /> Como na última fatura deste fornecedor
+                            <Sparkles className="size-3.5" />
+                            {it.match_source === "codigo_barras" ? `Associado pelo código de barras ${it.barcode ?? ""}` : "Como na última fatura deste fornecedor"}
                           </span>
                         ) : null}
                       </>
@@ -712,11 +729,13 @@ function InvoiceDetail({
                     />
                   </td>
                   <td className="px-3 py-2">
-                    <Input
-                      value={it.unit}
-                      onChange={(e) => updateItem(it.id, { unit: e.target.value })}
-                      disabled={readonly}
-                      className="h-10 text-sm"
+                    <LineUnitCell
+                      item={it}
+                      product={products.find((p) => p.id === it.product_id)}
+                      rawUnit={items.find((x) => x.id === it.id)?.unit ?? null}
+                      value={lineUnit(it)}
+                      readonly={readonly}
+                      onChange={(unit) => updateItem(it.id, { unit })}
                     />
                   </td>
                   <td className="px-3 py-2">
@@ -837,6 +856,46 @@ function InvoiceDetail({
   );
 }
 
+/** Unidade da linha da fatura: escolha entre a unidade de compra e a de stock do produto. */
+function LineUnitCell({
+  item,
+  product,
+  rawUnit,
+  value,
+  readonly,
+  onChange,
+}: {
+  item: InvoiceItemWithProduct;
+  product: ProductWithStock | undefined;
+  rawUnit: string | null;
+  value: string;
+  readonly: boolean;
+  onChange: (unit: string) => void;
+}) {
+  if (!product || readonly) return <span className="text-sm">{item.unit || "—"}</span>;
+  const factor = Number(product.purchase_to_stock) || 1;
+  const isPurchase = value === product.purchase_unit && product.purchase_unit !== product.stock_unit;
+  return (
+    <div className="space-y-1">
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label="Unidade"
+        className="h-10 w-full min-w-28 rounded-md border border-input bg-background px-2 text-sm outline-none focus:ring-1 focus:ring-ring"
+      >
+        <option value={product.purchase_unit}>{product.purchase_unit} (compra)</option>
+        {product.stock_unit !== product.purchase_unit ? <option value={product.stock_unit}>{product.stock_unit} (stock)</option> : null}
+      </select>
+      {isPurchase && factor !== 1 ? (
+        <p className="text-xs text-muted-foreground">
+          = {formatQty(Number(item.quantity) * factor)} {product.stock_unit} em stock
+        </p>
+      ) : null}
+      {rawUnit && rawUnit !== value ? <p className="text-xs text-muted-foreground">Na fatura: «{rawUnit}»</p> : null}
+    </div>
+  );
+}
+
 /** Cria um produto a partir de uma linha da fatura (nome e unidade de compra pré-preenchidos). */
 function CreateProductDialog({
   item,
@@ -851,9 +910,11 @@ function CreateProductDialog({
   const warehouses = useQuery(warehousesQuery);
   const [name, setName] = useState(item.description.trim());
   const [warehouseId, setWarehouseId] = useState("");
-  const [purchaseUnit, setPurchaseUnit] = useState(item.unit?.trim() || "caixa");
+  const [purchaseUnit, setPurchaseUnit] = useState(canonicalUnit(item.unit) ?? "caixa");
   const [factor, setFactor] = useState("1");
   const [stockUnit, setStockUnit] = useState("unidade");
+  const sameUnit = purchaseUnit === stockUnit;
+  const [barcode, setBarcode] = useState(item.barcode ?? "");
   const [refrigerated, setRefrigerated] = useState(false);
   const [requiresLot, setRequiresLot] = useState(false);
   const [requiresExpiry, setRequiresExpiry] = useState(false);
@@ -875,7 +936,8 @@ function CreateProductDialog({
           purchase_unit: purchaseUnit.trim() || "caixa",
           stock_unit: stockUnit.trim() || "unidade",
           consumption_unit: stockUnit.trim() || "unidade",
-          purchase_to_stock: Math.max(0.0001, toNum(factor, 1)),
+          purchase_to_stock: sameUnit ? 1 : Math.max(0.0001, toNum(factor, 1)),
+          barcode: barcode.trim() || null,
           refrigerated,
           requires_lot: requiresLot,
           requires_expiry: requiresExpiry,
@@ -887,7 +949,8 @@ function CreateProductDialog({
       toast.success(`Produto «${name.trim()}» criado`);
       onCreated(data.id);
     } catch (err) {
-      toast.error(errorMessage(err, "Erro ao criar produto"));
+      const msg = errorMessage(err, "Erro ao criar produto");
+      toast.error(/products_barcode_unique/.test(msg) ? "Este código de barras já pertence a outro produto." : msg);
     } finally {
       setSaving(false);
     }
@@ -910,9 +973,17 @@ function CreateProductDialog({
             onChange={setWarehouseId}
             options={(warehouses.data ?? []).map((w) => ({ value: w.id, label: w.name }))}
           />
-          <TextField label="Unidade de compra" value={purchaseUnit} onChange={setPurchaseUnit} />
-          <TextField label="Unidades de stock por unidade de compra" value={factor} onChange={setFactor} inputMode="decimal" />
-          <TextField label="Unidade de stock" value={stockUnit} onChange={setStockUnit} />
+          <UnitSelect label="Unidade de compra" hint={item.unit ? `Na fatura: «${item.unit}»` : "Como vem na fatura"} value={purchaseUnit} onChange={setPurchaseUnit} />
+          <UnitSelect label="Unidade de stock" hint="Como é contado e dado de baixa" value={stockUnit} onChange={setStockUnit} />
+          {!sameUnit ? (
+            <TextField
+              label={`1 ${unitLabel(purchaseUnit).toLowerCase()} = quantas ${unitLabel(stockUnit).toLowerCase()}?`}
+              value={factor}
+              onChange={setFactor}
+              inputMode="decimal"
+            />
+          ) : null}
+          <TextField label="Código de barras" value={barcode} onChange={setBarcode} inputMode="numeric" hint={item.barcode ? "Lido na fatura" : "Opcional"} />
         </div>
         <div className="space-y-2">
           {(

@@ -633,6 +633,7 @@ export type Database = {
       }
       invoice_items: {
         Row: {
+          barcode: string | null
           created_at: string
           description: string
           expiry_date: string | null
@@ -648,6 +649,7 @@ export type Database = {
           unit_price: number | null
         }
         Insert: {
+          barcode?: string | null
           created_at?: string
           description: string
           expiry_date?: string | null
@@ -663,6 +665,7 @@ export type Database = {
           unit_price?: number | null
         }
         Update: {
+          barcode?: string | null
           created_at?: string
           description?: string
           expiry_date?: string | null

@@ -21,11 +21,12 @@ export const extractedInvoiceSchema = z.object({
   total_amount: z.number().nullable().describe("Total da fatura com IVA, em euros"),
   items: z.array(
     z.object({
+      barcode: z.string().nullable().describe("Código de barras (EAN) do artigo, se estiver impresso na linha"),
       description: z.string(),
       quantity: z.number().nullable(),
       unit: z.string().nullable(),
-      unit_price: z.number().nullable().describe("Preço unitário sem IVA"),
-      total_price: z.number().nullable().describe("Total da linha sem IVA"),
+      unit_price: z.number().nullable().describe("Preço unitário líquido: depois de todos os descontos, sem IVA (= total da linha ÷ quantidade)"),
+      total_price: z.number().nullable().describe("Total da linha depois de descontos, sem IVA"),
       lot: z.string().nullable(),
       expiry_date: z.string().nullable().describe("Validade no formato AAAA-MM-DD"),
     }),
@@ -45,7 +46,8 @@ export class InvoiceAiError extends Error {
 const SYSTEM = `Lês faturas e guias de remessa de fornecedores de um lar de idosos em Portugal e extrais os dados para dar entrada de stock.
 - O fornecedor é quem emite o documento, não o cliente (o lar). O NIF do fornecedor tem 9 dígitos.
 - As linhas de produtos são o mais importante: uma linha por produto, com a descrição, a quantidade e a unidade tal como aparecem no documento (ex.: "cx", "kg", "un", "pack 6").
-- Preços sem IVA. Se só houver o preço com IVA, calcula-o a partir da taxa indicada na linha.
+- Preços sem IVA. O preço unitário é o líquido, depois de todos os descontos da linha (o total da linha a dividir pela quantidade), e não o preço de tabela. Se só houver valores com IVA, retira o IVA pela taxa indicada na linha.
+- Se a linha tiver o código de barras (EAN, 8 a 14 dígitos) do artigo, indica-o em "barcode".
 - Não incluas como produtos linhas de portes, descontos globais, taxas, ecovalor nem totais.
 - Lote e validade só quando estão escritos na linha; não os inventes.
 - Usa null quando um valor não existe ou não se lê com segurança.`;

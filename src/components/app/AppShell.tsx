@@ -1,18 +1,20 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
-import { ArrowLeft, CloudOff, LogOut, RefreshCw, UserRound } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CloudOff, LogOut, RefreshCw, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { isSessionStale, markActivity, ROLE_LABELS, signOutEverywhere, type Me } from "@/lib/auth-client";
 import { supabase } from "@/integrations/supabase/client";
-import { useOfflineQueue } from "@/lib/offline";
+import { dismissRejected, useOfflineQueue, type RejectedOp } from "@/lib/offline";
+import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 function OfflineBanner({ wide, staffId }: { wide?: boolean | undefined; staffId: string }) {
-  const { pending, othersPending, online, busy, syncNow } = useOfflineQueue(staffId);
+  const { pending, othersPending, rejected, online, busy, syncNow } = useOfflineQueue(staffId);
   const queryClient = useQueryClient();
-  if (online && pending.length === 0 && othersPending === 0) return null;
+  if (online && pending.length === 0 && othersPending === 0 && rejected.length === 0) return null;
+  if (online && pending.length === 0 && othersPending === 0) return <RejectedBanner rejected={rejected} wide={wide} />;
 
   const handleSync = async () => {
     const r = await syncNow();
@@ -21,7 +23,7 @@ function OfflineBanner({ wide, staffId }: { wide?: boolean | undefined; staffId:
       queryClient.invalidateQueries();
     }
     if (r.failed > 0) toast.warning("Ainda sem ligação — tente mais tarde.");
-    if (r.discarded > 0) toast.error(`${r.discarded} registo(s) rejeitado(s) pelo servidor`);
+    if (r.discarded > 0) toast.error(`${r.discarded} registo(s) não aceite(s) — veja o motivo no aviso no topo.`);
   };
 
   return (
@@ -42,6 +44,28 @@ function OfflineBanner({ wide, staffId }: { wide?: boolean | undefined; staffId:
             <RefreshCw className={cn("size-4", busy && "animate-spin")} /> Enviar agora
           </Button>
         ) : null}
+      </div>
+      {rejected.length ? <RejectedBanner rejected={rejected} wide={wide} /> : null}
+    </div>
+  );
+}
+
+/** Registos feitos sem rede que o servidor não aceitou ao enviar (ex.: stock insuficiente). */
+function RejectedBanner({ rejected, wide }: { rejected: RejectedOp[]; wide?: boolean | undefined }) {
+  return (
+    <div className="border-b bg-destructive/10" role="alert">
+      <div className={cn("mx-auto space-y-2 px-4 py-2 text-sm", wide ? "max-w-7xl" : "max-w-3xl")}>
+        {rejected.map((r) => (
+          <div key={r.id} className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 size-5 shrink-0 text-destructive" />
+            <p className="flex-1">
+              <strong>Registo não aceite:</strong> {r.label} ({formatDateTime(r.createdAt)}). {r.error} Registe de novo com a quantidade certa ou avise o responsável.
+            </p>
+            <Button size="sm" variant="outline" className="h-9" onClick={() => dismissRejected(r.id)}>
+              Visto
+            </Button>
+          </div>
+        ))}
       </div>
     </div>
   );

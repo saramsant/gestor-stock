@@ -38,6 +38,16 @@ export function formatQty(n: number) {
   return new Intl.NumberFormat("pt-PT", { maximumFractionDigits: 2 }).format(n);
 }
 
+/** Quantidade disponível na unidade de consumo (a usada nas saídas). */
+export function availableFor(product: ProductWithStock): number {
+  return Math.max(0, Math.round(product.stock * (Number(product.stock_to_consumption) || 1) * 100) / 100);
+}
+
+/** A quantidade pedida (unidade de consumo) excede o stock? */
+export function exceedsStock(product: ProductWithStock, qty: number): boolean {
+  return qty > availableFor(product) + 0.0001;
+}
+
 export function StepHeader({ step, total, title, subtitle }: { step: number; total: number; title: string; subtitle?: string | undefined }) {
   return (
     <div className="mb-4">
@@ -97,6 +107,7 @@ export function BigTile({
   selected,
   warn,
   image,
+  disabled,
 }: {
   title: string;
   subtitle?: string | undefined;
@@ -107,15 +118,18 @@ export function BigTile({
   warn?: boolean | undefined;
   /** Foto: URL, `null` = sem foto (mostra um ícone), `undefined` = sem coluna de foto. */
   image?: string | null | undefined;
+  disabled?: boolean | undefined;
 }) {
   const t = tone ? WH_TONE[tone] : undefined;
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       className={cn(
         "flex min-h-24 w-full items-stretch gap-3 rounded-2xl border bg-card p-4 text-left shadow-sm transition active:scale-[0.98] hover:border-foreground/30",
         selected && "ring-2 ring-primary border-primary",
+        disabled && "cursor-not-allowed opacity-50 active:scale-100 hover:border-border",
       )}
     >
       {image !== undefined ? (
@@ -168,12 +182,21 @@ export function ProductGrid({
   const photos = useProductPhotoUrls(products);
   const anyPhoto = products.some((p) => p.photo_path);
 
+  /** Produtos sem stock não podem ser escolhidos para saída. */
+  const tryPick = (p: ProductWithStock) => {
+    if (availableFor(p) <= 0) {
+      toast.error(`${p.name} está sem stock. Fale com o responsável.`);
+      return;
+    }
+    onPick(p);
+  };
+
   /** Código de barras lido (câmara ou leitor): escolhe o produto. */
   const pickByBarcode = (code: string) => {
     const p = findByBarcode(products, code);
     if (p) {
       setQ("");
-      onPick(p);
+      tryPick(p);
     } else {
       toast.error(`O código ${code.trim()} não corresponde a nenhum produto deste armazém.`);
     }
@@ -243,11 +266,12 @@ export function ProductGrid({
               key={p.id}
               title={p.name}
               subtitle={p.category?.name ?? undefined}
-              badge={`${formatQty(p.stock)} ${p.stock_unit}`}
+              badge={availableFor(p) > 0 ? `${formatQty(p.stock)} ${p.stock_unit}` : "Sem stock"}
               warn={p.stock <= Number(p.min_stock)}
               tone={tone}
               selected={selectedIds?.has(p.id)}
-              onClick={() => onPick(p)}
+              disabled={availableFor(p) <= 0}
+              onClick={() => tryPick(p)}
               image={anyPhoto ? (p.photo_path ? (photos.data?.get(p.photo_path) ?? null) : null) : undefined}
             />
           ))}
@@ -353,15 +377,22 @@ export function SuccessScreen({ title, detail, onDone, doneLabel = "Registar out
   );
 }
 
+/** Mostra o disponível e bloqueia (visualmente) quantidades acima do stock. */
 export function StockWarning({ product, qty }: { product: ProductWithStock; qty: number }) {
-  const inStockUnits = qty / (Number(product.stock_to_consumption) || 1);
-  if (product.stock - inStockUnits >= 0) return null;
+  const available = availableFor(product);
+  if (!exceedsStock(product, qty)) {
+    return (
+      <p className="text-center text-sm text-muted-foreground">
+        Disponível: <strong>{formatQty(available)} {product.consumption_unit}</strong>
+      </p>
+    );
+  }
   return (
-    <div className="flex items-start gap-3 rounded-2xl bg-warning/25 p-4 text-warning-foreground">
+    <div className="flex items-start gap-3 rounded-2xl bg-destructive/10 p-4 text-destructive" role="alert">
       <AlertTriangle className="mt-0.5 size-5 shrink-0" />
       <p className="text-sm">
-        Esta quantidade excede o stock registado ({formatQty(product.stock)} {product.stock_unit}). Pode continuar — o
-        registo fica assinalado para verificação.
+        Só há <strong>{formatQty(available)} {product.consumption_unit}</strong> em stock. Não é possível dar saída de mais do que existe — reduza a
+        quantidade. Se o stock real for maior, avise o responsável para registar a entrada ou acertar o inventário.
       </p>
     </div>
   );
