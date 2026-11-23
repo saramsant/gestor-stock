@@ -16,8 +16,8 @@ export type HaccpFormState = {
 
 export const emptyHaccp = (): HaccpFormState => ({ temperature: "", tempUnknown: false, packaging: "boa", correctiveAction: "", pin: "" });
 
-/** A receção está assinada (PIN com 4 a 6 dígitos introduzido). */
-export const isSigned = (state: HaccpFormState) => /^\d{4,6}$/.test(state.pin);
+/** A receção está assinada (PIN de 6 dígitos introduzido). */
+export const isSigned = (state: HaccpFormState) => /^\d{6}$/.test(state.pin);
 
 export function haccpToInput(state: HaccpFormState) {
   return {

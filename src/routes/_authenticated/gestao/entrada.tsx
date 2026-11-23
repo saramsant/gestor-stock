@@ -1,7 +1,7 @@
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, PageHeader, TextField, toNum } from "@/components/app/form";
@@ -37,17 +37,25 @@ function EntryPage() {
   const [note, setNote] = useState("");
   const [haccp, setHaccp] = useState(emptyHaccp);
   const [busy, setBusy] = useState(false);
+  /** Id desta entrada: mantém-se até ser registada, para um reenvio (duplo clique, rede) não a duplicar. */
+  const opId = useRef<string>(crypto.randomUUID());
   const settings = useQuery(appSettingsQuery);
   const limits = settings.data ?? DEFAULT_HACCP_LIMITS;
 
-  const product = useMemo(() => products.data?.find((p) => p.id === productId), [products.data, productId]);
+  const product = useMemo(
+    () => products.data?.find((p) => p.id === productId),
+    [products.data, productId],
+  );
 
   const pickByBarcode = (code: string) => {
     const p = findByBarcode(products.data ?? [], code);
     if (p) {
       setProductId(p.id);
       toast.success(`${p.name} selecionado`);
-    } else toast.error(`O código ${code} não corresponde a nenhum produto. Pode associá-lo em Produtos.`);
+    } else
+      toast.error(
+        `O código ${code} não corresponde a nenhum produto. Pode associá-lo em Produtos.`,
+      );
   };
   const factor = product ? (unit === "purchase" ? Number(product.purchase_to_stock) || 1 : 1) : 1;
   const resultStock = toNum(qty) * factor;
@@ -55,13 +63,20 @@ function EntryPage() {
   const findings = useMemo(
     () =>
       product
-        ? evaluateHaccp({
-            refrigerated: product.refrigerated,
-            transportTemperature: haccp.tempUnknown ? null : haccp.temperature.trim() ? toNum(haccp.temperature) : null,
-            temperatureUnknown: haccp.tempUnknown,
-            packagingStatus: haccp.packaging,
-            expiryDate: expiry || null,
-          }, limits)
+        ? evaluateHaccp(
+            {
+              refrigerated: product.refrigerated,
+              transportTemperature: haccp.tempUnknown
+                ? null
+                : haccp.temperature.trim()
+                  ? toNum(haccp.temperature)
+                  : null,
+              temperatureUnknown: haccp.tempUnknown,
+              packagingStatus: haccp.packaging,
+              expiryDate: expiry || null,
+            },
+            limits,
+          )
         : [],
     [product, haccp.temperature, haccp.tempUnknown, haccp.packaging, expiry, limits],
   );
@@ -69,7 +84,14 @@ function EntryPage() {
   const missingLot = !!product?.requires_lot && !lot.trim();
   const missingExpiry = !!product?.requires_expiry && !expiry;
   const missingTemp = !!product?.refrigerated && !haccp.tempUnknown && !haccp.temperature.trim();
-  const canSubmit = !!product && toNum(qty) > 0 && !missingLot && !missingExpiry && !missingTemp && isSigned(haccp) && !busy;
+  const canSubmit =
+    !!product &&
+    toNum(qty) > 0 &&
+    !missingLot &&
+    !missingExpiry &&
+    !missingTemp &&
+    isSigned(haccp) &&
+    !busy;
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,10 +109,14 @@ function EntryPage() {
           lot: lot.trim() || null,
           expiryDate: expiry || null,
           haccp: haccpToInput(haccp),
+          clientOpId: opId.current,
         },
       });
-      toast.success(`Entrada registada: +${formatQty(resultStock)} ${product.stock_unit} de ${product.name}`);
-      if (res.findings.length > 0) toast.warning(`${res.findings.length} não conformidade(s) registada(s) em HACCP`);
+      toast.success(
+        `Entrada registada: +${formatQty(resultStock)} ${product.stock_unit} de ${product.name}`,
+      );
+      if (res.findings.length > 0)
+        toast.warning(`${res.findings.length} não conformidade(s) registada(s) em HACCP`);
       await queryClient.invalidateQueries({ queryKey: ["products"] });
       await queryClient.invalidateQueries({ queryKey: ["movements"] });
       await queryClient.invalidateQueries({ queryKey: ["haccp"] });
@@ -100,9 +126,11 @@ function EntryPage() {
       setLot("");
       setExpiry("");
       setHaccp(emptyHaccp());
+      opId.current = crypto.randomUUID();
     } catch (err) {
       console.error(err);
-      const msg = err instanceof Error && err.message ? err.message : "Não foi possível registar a entrada";
+      const msg =
+        err instanceof Error && err.message ? err.message : "Não foi possível registar a entrada";
       if (/PIN|assinatura/i.test(msg)) setHaccp((h) => ({ ...h, pin: "" }));
       toast.error(msg);
     } finally {
@@ -112,14 +140,23 @@ function EntryPage() {
 
   return (
     <div>
-      <PageHeader title="Entrada de stock" description="Registo manual de entradas com verificação HACCP (lote, validade, temperatura, embalagem)." />
-      <form onSubmit={onSubmit} className="max-w-xl space-y-4 rounded-2xl border bg-card p-5 shadow-sm">
+      <PageHeader
+        title="Entrada de stock"
+        description="Registo manual de entradas com verificação HACCP (lote, validade, temperatura, embalagem)."
+      />
+      <form
+        onSubmit={onSubmit}
+        className="max-w-xl space-y-4 rounded-2xl border bg-card p-5 shadow-sm"
+      >
         <NativeSelect
           label="Produto"
           value={productId}
           onChange={setProductId}
           placeholder="Escolha um produto…"
-          options={(products.data ?? []).map((p) => ({ value: p.id, label: `${p.name} (${p.warehouse.name})` }))}
+          options={(products.data ?? []).map((p) => ({
+            value: p.id,
+            label: `${p.name} (${p.warehouse.name})`,
+          }))}
         />
         <div className="flex flex-wrap items-center gap-2">
           <BarcodeButton onCode={pickByBarcode} />
@@ -153,32 +190,74 @@ function EntryPage() {
               />
             </div>
             <p className="rounded-xl bg-secondary/60 px-3 py-2 text-sm">
-              Vai entrar em stock: <strong>{formatQty(resultStock)} {product.stock_unit}</strong>
-              {unit === "purchase" ? ` (1 ${product.purchase_unit} = ${formatQty(Number(product.purchase_to_stock))} ${product.stock_unit})` : ""}
-              . Stock após entrada: <strong>{formatQty(product.stock + resultStock)} {product.stock_unit}</strong>.
+              Vai entrar em stock:{" "}
+              <strong>
+                {formatQty(resultStock)} {product.stock_unit}
+              </strong>
+              {unit === "purchase"
+                ? ` (1 ${product.purchase_unit} = ${formatQty(Number(product.purchase_to_stock))} ${product.stock_unit})`
+                : ""}
+              . Stock após entrada:{" "}
+              <strong>
+                {formatQty(product.stock + resultStock)} {product.stock_unit}
+              </strong>
+              .
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
-              <TextField label={`Preço por ${unit === "purchase" ? product.purchase_unit : product.stock_unit} (€, opcional)`} value={price} onChange={setPrice} inputMode="decimal" placeholder="0,00" />
+              <TextField
+                label={`Preço por ${unit === "purchase" ? product.purchase_unit : product.stock_unit} (€, opcional)`}
+                value={price}
+                onChange={setPrice}
+                inputMode="decimal"
+                placeholder="0,00"
+              />
               <NativeSelect
                 label="Fornecedor (opcional)"
                 value={supplierId}
                 onChange={setSupplierId}
                 placeholder="—"
-                options={(suppliers.data ?? []).filter((s) => s.active).map((s) => ({ value: s.id, label: s.name }))}
+                options={(suppliers.data ?? [])
+                  .filter((s) => s.active)
+                  .map((s) => ({ value: s.id, label: s.name }))}
               />
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
-              <TextField label={product.requires_lot ? "Lote — obrigatório" : "Lote (opcional)"} value={lot} onChange={setLot} placeholder="ex.: L2409A" />
-              <TextField label={product.requires_expiry ? "Validade — obrigatória" : "Validade (opcional)"} value={expiry} onChange={setExpiry} type="date" />
+              <TextField
+                label={product.requires_lot ? "Lote — obrigatório" : "Lote (opcional)"}
+                value={lot}
+                onChange={setLot}
+                placeholder="ex.: L2409A"
+              />
+              <TextField
+                label={product.requires_expiry ? "Validade — obrigatória" : "Validade (opcional)"}
+                value={expiry}
+                onChange={setExpiry}
+                type="date"
+              />
             </div>
 
-            <HaccpBlock state={haccp} onChange={setHaccp} refrigerated={product.refrigerated} findings={findings} maxTemp={limits.refrigeratedMaxTemp} />
+            <HaccpBlock
+              state={haccp}
+              onChange={setHaccp}
+              refrigerated={product.refrigerated}
+              findings={findings}
+              maxTemp={limits.refrigeratedMaxTemp}
+            />
 
-            <TextField label="Observação (opcional)" value={note} onChange={setNote} placeholder="ex.: stock inicial contado em 1/9" />
+            <TextField
+              label="Observação (opcional)"
+              value={note}
+              onChange={setNote}
+              placeholder="ex.: stock inicial contado em 1/9"
+            />
             <Button type="submit" className="h-12 w-full text-base" disabled={!canSubmit}>
               {busy ? "A registar…" : "Registar entrada"}
             </Button>
-            {!isSigned(haccp) && <p className="text-center text-sm text-muted-foreground">Assine a verificação HACCP para registar.</p>}
+            {!isSigned(haccp) && (
+              <p className="text-center text-sm text-muted-foreground">
+                Assine a verificação HACCP para registar.
+              </p>
+            )}
           </>
         ) : null}
       </form>

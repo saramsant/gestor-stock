@@ -13,14 +13,27 @@ export const resolveNonConformity = createServerFn({ method: "POST" })
   .inputValidator((input: z.input<typeof resolveSchema>) => resolveSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { supabase } = context;
-    const { data: staff } = await supabase.from("staff").select("id").eq("auth_user_id", context.userId).maybeSingle();
+    const { data: staff } = await supabase
+      .from("staff")
+      .select("id")
+      .eq("auth_user_id", context.userId)
+      .maybeSingle();
     if (!staff) throw new Error("Funcionário não encontrado");
 
-    const { error } = await supabase
+    const { data: updated, error } = await supabase
       .from("haccp_non_conformities")
-      .update({ resolved_at: new Date().toISOString(), resolved_by_staff_id: staff.id, corrective_action: data.correctiveAction })
-      .eq("id", data.id);
+      .update({
+        resolved_at: new Date().toISOString(),
+        resolved_by_staff_id: staff.id,
+        corrective_action: data.correctiveAction,
+      })
+      .eq("id", data.id)
+      .select("id");
     if (error) throw error;
+    if (!updated?.length)
+      throw new Error(
+        "Não conformidade não encontrada, já resolvida ou sem permissão para a resolver",
+      );
     return { ok: true as const };
   });
 
@@ -44,7 +57,13 @@ export const recordTemperature = createServerFn({ method: "POST" })
     });
     if (error) throw new Error(error.message);
     const r = res as unknown as { inRange: boolean; min: number; max: number; duplicate: boolean };
-    return { ok: true as const, inRange: r.inRange, min: Number(r.min), max: Number(r.max), duplicate: r.duplicate };
+    return {
+      ok: true as const,
+      inRange: r.inRange,
+      min: Number(r.min),
+      max: Number(r.max),
+      duplicate: r.duplicate,
+    };
   });
 
 const cleaningSchema = z.object({

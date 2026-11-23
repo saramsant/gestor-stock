@@ -7,7 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AppShell } from "@/components/app/AppShell";
 import { hasRole } from "@/lib/auth-client";
-import { equipmentQuery, startOfTodayIso, temperaturesQuery, type Equipment, type TemperatureRow } from "@/lib/queries";
+import {
+  equipmentQuery,
+  startOfTodayIso,
+  temperaturesQuery,
+  type Equipment,
+  type TemperatureRow,
+} from "@/lib/queries";
 import { submitOrQueue } from "@/lib/offline";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -39,7 +45,8 @@ function TemperaturesPage() {
       <div className="mb-5">
         <h2 className="text-2xl font-bold">Registo de temperaturas</h2>
         <p className="text-muted-foreground">
-          Hoje: <strong>{doneCount}</strong> de <strong>{list.length}</strong> equipamentos verificados.
+          Hoje: <strong>{doneCount}</strong> de <strong>{list.length}</strong> equipamentos
+          verificados.
         </p>
       </div>
 
@@ -95,25 +102,38 @@ function EquipmentCard({
   const valid = value.trim() !== "" && Number.isFinite(num);
   const outOfRange = valid && (num < min || num > max);
 
-  const bump = (d: number) => setValue(String(Math.round(((valid ? num : (min + max) / 2) + d) * 10) / 10));
+  const bump = (d: number) =>
+    setValue(String(Math.round(((valid ? num : (min + max) / 2) + d) * 10) / 10));
 
   const submit = async () => {
     if (!valid) return;
     setBusy(true);
     try {
-      const { queued } = await submitOrQueue({
+      const { queued, result } = await submitOrQueue<{ inRange: boolean }>({
         staffId,
         kind: "temperature",
         label: `Temperatura: ${equipment.name} ${num}°C`,
         payload: { equipmentId: equipment.id, temperature: num, note: note.trim() || null },
       });
-      if (queued) toast.info("Sem rede — a temperatura ficou guardada e será enviada automaticamente.");
-      else {
+      if (queued) {
+        // B10: ainda não foi registado no servidor — não dizer que a NC já existe.
+        toast.info(
+          outOfRange
+            ? `Sem rede — ${num}°C fora dos limites ficou guardado e será enviado; a não conformidade é registada nessa altura. Avise o responsável.`
+            : "Sem rede — a temperatura ficou guardada e será enviada automaticamente.",
+          { duration: 8000 },
+        );
+      } else {
         await queryClient.invalidateQueries({ queryKey: ["temperatures"] });
         await queryClient.invalidateQueries({ queryKey: ["haccp"] });
+        // B10: a mensagem segue a resposta do servidor (limites atuais do equipamento).
+        if (result?.inRange ?? !outOfRange) toast.success(`${equipment.name}: ${num}°C registado`);
+        else
+          toast.warning(
+            `${equipment.name}: ${num}°C fora dos limites. Não conformidade registada — avise o responsável.`,
+            { duration: 8000 },
+          );
       }
-      if (!outOfRange) toast.success(`${equipment.name}: ${num}°C registado`);
-      else toast.warning(`${equipment.name}: ${num}°C fora dos limites. Não conformidade registada — avise o responsável.`, { duration: 8000 });
       setNote("");
       onSaved();
     } catch (e) {
@@ -125,15 +145,34 @@ function EquipmentCard({
   };
 
   return (
-    <li className={cn("rounded-2xl border bg-card shadow-sm", last && !last.in_range && "border-destructive/50")}>
-      <button type="button" onClick={onToggle} className="flex w-full items-center gap-4 p-4 text-left">
+    <li
+      className={cn(
+        "rounded-2xl border bg-card shadow-sm",
+        last && !last.in_range && "border-destructive/50",
+      )}
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex w-full items-center gap-4 p-4 text-left"
+      >
         <span
           className={cn(
             "flex size-14 shrink-0 items-center justify-center rounded-2xl",
-            !last ? "bg-secondary text-muted-foreground" : last.in_range ? "bg-success text-success-foreground" : "bg-destructive text-destructive-foreground",
+            !last
+              ? "bg-secondary text-muted-foreground"
+              : last.in_range
+                ? "bg-success text-success-foreground"
+                : "bg-destructive text-destructive-foreground",
           )}
         >
-          {!last ? <Thermometer className="size-7" /> : last.in_range ? <Check className="size-7" strokeWidth={3} /> : <AlertTriangle className="size-7" />}
+          {!last ? (
+            <Thermometer className="size-7" />
+          ) : last.in_range ? (
+            <Check className="size-7" strokeWidth={3} />
+          ) : (
+            <AlertTriangle className="size-7" />
+          )}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-lg font-bold leading-tight">{equipment.name}</span>
@@ -143,21 +182,34 @@ function EquipmentCard({
           <span className="block text-sm">
             {last ? (
               <>
-                Última leitura: <strong className={cn(!last.in_range && "text-destructive")}>{Number(last.temperature)}°C</strong>{" "}
-                <span className="text-muted-foreground">às {formatDateTime(last.created_at).slice(-5)} por {last.staff?.name}</span>
+                Última leitura:{" "}
+                <strong className={cn(!last.in_range && "text-destructive")}>
+                  {Number(last.temperature)}°C
+                </strong>{" "}
+                <span className="text-muted-foreground">
+                  às {formatDateTime(last.created_at).slice(-5)} por {last.staff?.name}
+                </span>
               </>
             ) : (
               <span className="text-muted-foreground">Ainda sem leitura hoje</span>
             )}
           </span>
         </span>
-        <span className="rounded-xl bg-primary px-4 py-3 text-sm font-bold text-primary-foreground">Registar</span>
+        <span className="rounded-xl bg-primary px-4 py-3 text-sm font-bold text-primary-foreground">
+          Registar
+        </span>
       </button>
 
       {open ? (
         <div className="space-y-3 border-t px-4 pb-4 pt-3">
           <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" className="size-14 shrink-0 rounded-2xl" onClick={() => bump(-0.5)} aria-label="Menos 0,5">
+            <Button
+              type="button"
+              variant="outline"
+              className="size-14 shrink-0 rounded-2xl"
+              onClick={() => bump(-0.5)}
+              aria-label="Menos 0,5"
+            >
               <Minus className="!size-6" />
             </Button>
             <div className="relative flex-1">
@@ -165,13 +217,24 @@ function EquipmentCard({
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 inputMode="decimal"
-                className={cn("h-14 rounded-2xl text-center text-3xl font-bold", outOfRange && "border-destructive text-destructive")}
+                className={cn(
+                  "h-14 rounded-2xl text-center text-3xl font-bold",
+                  outOfRange && "border-destructive text-destructive",
+                )}
                 aria-label="Temperatura em graus"
                 autoFocus
               />
-              <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xl text-muted-foreground">°C</span>
+              <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xl text-muted-foreground">
+                °C
+              </span>
             </div>
-            <Button type="button" variant="outline" className="size-14 shrink-0 rounded-2xl" onClick={() => bump(0.5)} aria-label="Mais 0,5">
+            <Button
+              type="button"
+              variant="outline"
+              className="size-14 shrink-0 rounded-2xl"
+              onClick={() => bump(0.5)}
+              aria-label="Mais 0,5"
+            >
               <Plus className="!size-6" />
             </Button>
           </div>
@@ -179,7 +242,8 @@ function EquipmentCard({
             <div className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm">
               <AlertTriangle className="mt-0.5 size-5 shrink-0 text-destructive" />
               <p>
-                <strong>Fora dos limites.</strong> Será registada uma não conformidade. Indique o que fez (ex.: verificou a porta, chamou o técnico).
+                <strong>Fora dos limites.</strong> Será registada uma não conformidade. Indique o
+                que fez (ex.: verificou a porta, chamou o técnico).
               </p>
             </div>
           ) : null}
@@ -189,7 +253,12 @@ function EquipmentCard({
             className="h-12"
             placeholder={outOfRange ? "Ação tomada (recomendado)" : "Observação (opcional)"}
           />
-          <Button type="button" className="h-14 w-full rounded-2xl text-lg" onClick={submit} disabled={!valid || busy}>
+          <Button
+            type="button"
+            className="h-14 w-full rounded-2xl text-lg"
+            onClick={submit}
+            disabled={!valid || busy}
+          >
             {busy ? "A guardar…" : "Guardar temperatura"}
           </Button>
         </div>

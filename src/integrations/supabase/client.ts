@@ -49,7 +49,9 @@ function createSupabaseClient() {
     auth: {
       storage: typeof window !== 'undefined' ? window.localStorage : undefined,
       persistSession: true,
-      autoRefreshToken: true,
+      // M16: sem renovação em segundo plano. O token renova-se quando a app faz pedidos
+      // (getSession) ou quando há atividade (useIdleLogout); parado, expira no servidor.
+      autoRefreshToken: false,
     },
   });
 }

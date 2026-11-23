@@ -1,0 +1,9 @@
+{
+  "name": "e2e",
+  "private": true,
+  "type": "module",
+  "description": "Testes E2E (browser) contra o Supabase local e o simulador do WhatsApp/Claude. Ver README.",
+  "devDependencies": {
+    "playwright-core": "^1.49.1"
+  }
+}

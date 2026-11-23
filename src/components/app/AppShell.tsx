@@ -1,10 +1,24 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
-import { AlertTriangle, ArrowLeft, CloudOff, LogOut, RefreshCw, UserRound } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CloudOff,
+  KeyRound,
+  LogOut,
+  RefreshCw,
+  UserRound,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { isSessionStale, markActivity, ROLE_LABELS, signOutEverywhere, type Me } from "@/lib/auth-client";
+import {
+  isSessionStale,
+  markActivity,
+  ROLE_LABELS,
+  signOutEverywhere,
+  type Me,
+} from "@/lib/auth-client";
 import { supabase } from "@/integrations/supabase/client";
 import { dismissRejected, useOfflineQueue, type RejectedOp } from "@/lib/offline";
 import { formatDateTime } from "@/lib/format";
@@ -14,7 +28,8 @@ function OfflineBanner({ wide, staffId }: { wide?: boolean | undefined; staffId:
   const { pending, othersPending, rejected, online, busy, syncNow } = useOfflineQueue(staffId);
   const queryClient = useQueryClient();
   if (online && pending.length === 0 && othersPending === 0 && rejected.length === 0) return null;
-  if (online && pending.length === 0 && othersPending === 0) return <RejectedBanner rejected={rejected} wide={wide} />;
+  if (online && pending.length === 0 && othersPending === 0)
+    return <RejectedBanner rejected={rejected} wide={wide} />;
 
   const handleSync = async () => {
     const r = await syncNow();
@@ -23,24 +38,39 @@ function OfflineBanner({ wide, staffId }: { wide?: boolean | undefined; staffId:
       queryClient.invalidateQueries();
     }
     if (r.failed > 0) toast.warning("Ainda sem ligação — tente mais tarde.");
-    if (r.discarded > 0) toast.error(`${r.discarded} registo(s) não aceite(s) — veja o motivo no aviso no topo.`);
+    if (r.discarded > 0)
+      toast.error(`${r.discarded} registo(s) não aceite(s) — veja o motivo no aviso no topo.`);
   };
 
   return (
     <div className={cn("border-b", online ? "bg-accent/15" : "bg-destructive/10")}>
-      <div className={cn("mx-auto flex min-h-12 items-center gap-3 px-4 py-2 text-sm", wide ? "max-w-7xl" : "max-w-3xl")}>
+      <div
+        className={cn(
+          "mx-auto flex min-h-12 items-center gap-3 px-4 py-2 text-sm",
+          wide ? "max-w-7xl" : "max-w-3xl",
+        )}
+      >
         <CloudOff className="size-5 shrink-0" />
         <p className="flex-1 font-semibold">
-          {online ? `${pending.length} registo(s) por enviar.` : "Sem ligação à rede. Os registos ficam guardados neste aparelho e serão enviados quando voltar a ligação."}
+          {online
+            ? `${pending.length} registo(s) por enviar.`
+            : "Sem ligação à rede. Os registos ficam guardados neste aparelho e serão enviados quando voltar a ligação."}
           {!online && pending.length > 0 ? ` (${pending.length} em espera)` : ""}
           {othersPending > 0 ? (
             <span className="block font-normal text-muted-foreground">
-              {othersPending} registo(s) de outro funcionário neste aparelho: serão enviados quando essa pessoa entrar.
+              {othersPending} registo(s) de outro funcionário neste aparelho: serão enviados quando
+              essa pessoa entrar.
             </span>
           ) : null}
         </p>
         {online && pending.length > 0 ? (
-          <Button size="sm" variant="outline" className="h-10 gap-2" onClick={handleSync} disabled={busy}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-10 gap-2"
+            onClick={handleSync}
+            disabled={busy}
+          >
             <RefreshCw className={cn("size-4", busy && "animate-spin")} /> Enviar agora
           </Button>
         ) : null}
@@ -51,7 +81,13 @@ function OfflineBanner({ wide, staffId }: { wide?: boolean | undefined; staffId:
 }
 
 /** Registos feitos sem rede que o servidor não aceitou ao enviar (ex.: stock insuficiente). */
-function RejectedBanner({ rejected, wide }: { rejected: RejectedOp[]; wide?: boolean | undefined }) {
+function RejectedBanner({
+  rejected,
+  wide,
+}: {
+  rejected: RejectedOp[];
+  wide?: boolean | undefined;
+}) {
   return (
     <div className="border-b bg-destructive/10" role="alert">
       <div className={cn("mx-auto space-y-2 px-4 py-2 text-sm", wide ? "max-w-7xl" : "max-w-3xl")}>
@@ -59,9 +95,15 @@ function RejectedBanner({ rejected, wide }: { rejected: RejectedOp[]; wide?: boo
           <div key={r.id} className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 size-5 shrink-0 text-destructive" />
             <p className="flex-1">
-              <strong>Registo não aceite:</strong> {r.label} ({formatDateTime(r.createdAt)}). {r.error} Registe de novo com a quantidade certa ou avise o responsável.
+              <strong>Registo não aceite:</strong> {r.label} ({formatDateTime(r.createdAt)}).{" "}
+              {r.error} Registe de novo com a quantidade certa ou avise o responsável.
             </p>
-            <Button size="sm" variant="outline" className="h-9" onClick={() => dismissRejected(r.id)}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9"
+              onClick={() => dismissRejected(r.id)}
+            >
               Visto
             </Button>
           </div>
@@ -70,6 +112,9 @@ function RejectedBanner({ rejected, wide }: { rejected: RejectedOp[]; wide?: boo
     </div>
   );
 }
+
+/** Renova o token quando faltam menos de 3 minutos (e só se houver atividade). */
+const REFRESH_BEFORE_MS = 3 * 60_000;
 
 export function useIdleLogout(enabled = true) {
   const queryClient = useQueryClient();
@@ -85,6 +130,14 @@ export function useIdleLogout(enabled = true) {
       navigate({ to: "/login", replace: true });
     };
 
+    // M16: o token só é renovado com atividade (autoRefreshToken desligado em client.ts).
+    // Sem uso, expira no servidor (duração curta, definida no Supabase).
+    const refreshIfNeeded = async () => {
+      const { data } = await supabase.auth.getSession();
+      const exp = data.session?.expires_at;
+      if (exp && exp * 1000 - Date.now() < REFRESH_BEFORE_MS) await supabase.auth.refreshSession();
+    };
+
     // Atividade neste separador (limitada a uma escrita a cada 5 s).
     let lastWrite = 0;
     const onActivity = () => {
@@ -92,6 +145,7 @@ export function useIdleLogout(enabled = true) {
       if (now - lastWrite > 5_000) {
         lastWrite = now;
         markActivity(now);
+        void refreshIfNeeded().catch(() => {});
       }
     };
     const events = ["pointerdown", "keydown", "touchstart", "scroll"] as const;
@@ -159,9 +213,20 @@ export function AppShell({
           tone === "limpeza" && "border-b-4 border-b-wh-limpeza",
         )}
       >
-        <div className={cn("mx-auto flex h-16 items-center gap-3 px-4", wide ? "max-w-7xl" : "max-w-3xl")}>
+        <div
+          className={cn(
+            "mx-auto flex h-16 items-center gap-3 px-4",
+            wide ? "max-w-7xl" : "max-w-3xl",
+          )}
+        >
           {showBack ? (
-            <Button asChild variant="ghost" size="icon" className="touch-target -ml-2" aria-label="Voltar">
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              className="touch-target -ml-2"
+              aria-label="Voltar"
+            >
               <Link to={backTo}>
                 <ArrowLeft className="!size-6" />
               </Link>
@@ -177,6 +242,21 @@ export function AppShell({
               </span>
             ) : null}
           </div>
+          {/* B15: ligação para mudar o PIN (só com o PIN atual ou código provisório). */}
+          {pathname !== "/alterar-pin" ? (
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              className="touch-target"
+              aria-label="Alterar PIN"
+              title="Alterar PIN"
+            >
+              <Link to="/alterar-pin">
+                <KeyRound className="!size-5" />
+              </Link>
+            </Button>
+          ) : null}
           <Button variant="outline" onClick={handleSignOut} className="touch-target gap-2 px-3">
             <LogOut className="!size-5" />
             <span className="hidden sm:inline">Sair</span>
@@ -184,7 +264,9 @@ export function AppShell({
         </div>
       </header>
       <OfflineBanner wide={wide} staffId={me.staff.id} />
-      <main className={cn("mx-auto w-full flex-1 px-4 py-5", wide ? "max-w-7xl" : "max-w-3xl")}>{children}</main>
+      <main className={cn("mx-auto w-full flex-1 px-4 py-5", wide ? "max-w-7xl" : "max-w-3xl")}>
+        {children}
+      </main>
     </div>
   );
 }

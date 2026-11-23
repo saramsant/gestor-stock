@@ -39,7 +39,7 @@ function LoginPage() {
   }, [navigate, queryClient]);
 
   const submit = useCallback(async () => {
-    if (pin.length < 4 || busy) return;
+    if (pin.length !== 6 || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -103,7 +103,7 @@ function LoginPage() {
             onBackspace={() => setPin((p) => p.slice(0, -1))}
             onSubmit={submit}
             disabled={busy}
-            canSubmit={pin.length >= 4}
+            canSubmit={pin.length === 6}
             submitLabel={busy ? "..." : "Entrar"}
           />
         </div>

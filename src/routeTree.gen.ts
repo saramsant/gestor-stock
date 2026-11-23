@@ -21,9 +21,11 @@ import { Route as AuthenticatedLimpezasRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedSaidaRouteImport } from './routes/_authenticated/saida'
 import { Route as AuthenticatedTemperaturasRouteImport } from './routes/_authenticated/temperaturas'
 import { Route as AuthenticatedGestaoIndexRouteImport } from './routes/_authenticated/gestao/index'
+import { Route as AuthenticatedGestaoAtividadeRouteImport } from './routes/_authenticated/gestao/atividade'
 import { Route as AuthenticatedGestaoContabilidadeRouteImport } from './routes/_authenticated/gestao/contabilidade'
 import { Route as AuthenticatedGestaoDefinicoesRouteImport } from './routes/_authenticated/gestao/definicoes'
 import { Route as AuthenticatedGestaoEntradaRouteImport } from './routes/_authenticated/gestao/entrada'
+import { Route as AuthenticatedGestaoExportacaoRouteImport } from './routes/_authenticated/gestao/exportacao'
 import { Route as AuthenticatedGestaoFaturasRouteImport } from './routes/_authenticated/gestao/faturas'
 import { Route as AuthenticatedGestaoFornecedoresRouteImport } from './routes/_authenticated/gestao/fornecedores'
 import { Route as AuthenticatedGestaoFuncionariosRouteImport } from './routes/_authenticated/gestao/funcionarios'
@@ -98,6 +100,12 @@ const AuthenticatedGestaoIndexRoute =
     path: '/',
     getParentRoute: () => AuthenticatedGestaoRouteRoute,
   } as any)
+const AuthenticatedGestaoAtividadeRoute =
+  AuthenticatedGestaoAtividadeRouteImport.update({
+    id: '/atividade',
+    path: '/atividade',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
 const AuthenticatedGestaoContabilidadeRoute =
   AuthenticatedGestaoContabilidadeRouteImport.update({
     id: '/contabilidade',
@@ -114,6 +122,12 @@ const AuthenticatedGestaoEntradaRoute =
   AuthenticatedGestaoEntradaRouteImport.update({
     id: '/entrada',
     path: '/entrada',
+    getParentRoute: () => AuthenticatedGestaoRouteRoute,
+  } as any)
+const AuthenticatedGestaoExportacaoRoute =
+  AuthenticatedGestaoExportacaoRouteImport.update({
+    id: '/exportacao',
+    path: '/exportacao',
     getParentRoute: () => AuthenticatedGestaoRouteRoute,
   } as any)
 const AuthenticatedGestaoFaturasRoute =
@@ -194,9 +208,11 @@ export interface FileRoutesByFullPath {
   '/limpezas': typeof AuthenticatedLimpezasRoute
   '/saida': typeof AuthenticatedSaidaRoute
   '/temperaturas': typeof AuthenticatedTemperaturasRoute
+  '/gestao/atividade': typeof AuthenticatedGestaoAtividadeRoute
   '/gestao/contabilidade': typeof AuthenticatedGestaoContabilidadeRoute
   '/gestao/definicoes': typeof AuthenticatedGestaoDefinicoesRoute
   '/gestao/entrada': typeof AuthenticatedGestaoEntradaRoute
+  '/gestao/exportacao': typeof AuthenticatedGestaoExportacaoRoute
   '/gestao/faturas': typeof AuthenticatedGestaoFaturasRoute
   '/gestao/fornecedores': typeof AuthenticatedGestaoFornecedoresRoute
   '/gestao/funcionarios': typeof AuthenticatedGestaoFuncionariosRoute
@@ -220,9 +236,11 @@ export interface FileRoutesByTo {
   '/limpezas': typeof AuthenticatedLimpezasRoute
   '/saida': typeof AuthenticatedSaidaRoute
   '/temperaturas': typeof AuthenticatedTemperaturasRoute
+  '/gestao/atividade': typeof AuthenticatedGestaoAtividadeRoute
   '/gestao/contabilidade': typeof AuthenticatedGestaoContabilidadeRoute
   '/gestao/definicoes': typeof AuthenticatedGestaoDefinicoesRoute
   '/gestao/entrada': typeof AuthenticatedGestaoEntradaRoute
+  '/gestao/exportacao': typeof AuthenticatedGestaoExportacaoRoute
   '/gestao/faturas': typeof AuthenticatedGestaoFaturasRoute
   '/gestao/fornecedores': typeof AuthenticatedGestaoFornecedoresRoute
   '/gestao/funcionarios': typeof AuthenticatedGestaoFuncionariosRoute
@@ -249,9 +267,11 @@ export interface FileRoutesById {
   '/_authenticated/limpezas': typeof AuthenticatedLimpezasRoute
   '/_authenticated/saida': typeof AuthenticatedSaidaRoute
   '/_authenticated/temperaturas': typeof AuthenticatedTemperaturasRoute
+  '/_authenticated/gestao/atividade': typeof AuthenticatedGestaoAtividadeRoute
   '/_authenticated/gestao/contabilidade': typeof AuthenticatedGestaoContabilidadeRoute
   '/_authenticated/gestao/definicoes': typeof AuthenticatedGestaoDefinicoesRoute
   '/_authenticated/gestao/entrada': typeof AuthenticatedGestaoEntradaRoute
+  '/_authenticated/gestao/exportacao': typeof AuthenticatedGestaoExportacaoRoute
   '/_authenticated/gestao/faturas': typeof AuthenticatedGestaoFaturasRoute
   '/_authenticated/gestao/fornecedores': typeof AuthenticatedGestaoFornecedoresRoute
   '/_authenticated/gestao/funcionarios': typeof AuthenticatedGestaoFuncionariosRoute
@@ -278,9 +298,11 @@ export interface FileRouteTypes {
     | '/limpezas'
     | '/saida'
     | '/temperaturas'
+    | '/gestao/atividade'
     | '/gestao/contabilidade'
     | '/gestao/definicoes'
     | '/gestao/entrada'
+    | '/gestao/exportacao'
     | '/gestao/faturas'
     | '/gestao/fornecedores'
     | '/gestao/funcionarios'
@@ -304,9 +326,11 @@ export interface FileRouteTypes {
     | '/limpezas'
     | '/saida'
     | '/temperaturas'
+    | '/gestao/atividade'
     | '/gestao/contabilidade'
     | '/gestao/definicoes'
     | '/gestao/entrada'
+    | '/gestao/exportacao'
     | '/gestao/faturas'
     | '/gestao/fornecedores'
     | '/gestao/funcionarios'
@@ -332,9 +356,11 @@ export interface FileRouteTypes {
     | '/_authenticated/limpezas'
     | '/_authenticated/saida'
     | '/_authenticated/temperaturas'
+    | '/_authenticated/gestao/atividade'
     | '/_authenticated/gestao/contabilidade'
     | '/_authenticated/gestao/definicoes'
     | '/_authenticated/gestao/entrada'
+    | '/_authenticated/gestao/exportacao'
     | '/_authenticated/gestao/faturas'
     | '/_authenticated/gestao/fornecedores'
     | '/_authenticated/gestao/funcionarios'
@@ -441,6 +467,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedGestaoIndexRouteImport
       parentRoute: typeof AuthenticatedGestaoRouteRoute
     }
+    '/_authenticated/gestao/atividade': {
+      id: '/_authenticated/gestao/atividade'
+      path: '/atividade'
+      fullPath: '/gestao/atividade'
+      preLoaderRoute: typeof AuthenticatedGestaoAtividadeRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
     '/_authenticated/gestao/contabilidade': {
       id: '/_authenticated/gestao/contabilidade'
       path: '/contabilidade'
@@ -460,6 +493,13 @@ declare module '@tanstack/react-router' {
       path: '/entrada'
       fullPath: '/gestao/entrada'
       preLoaderRoute: typeof AuthenticatedGestaoEntradaRouteImport
+      parentRoute: typeof AuthenticatedGestaoRouteRoute
+    }
+    '/_authenticated/gestao/exportacao': {
+      id: '/_authenticated/gestao/exportacao'
+      path: '/exportacao'
+      fullPath: '/gestao/exportacao'
+      preLoaderRoute: typeof AuthenticatedGestaoExportacaoRouteImport
       parentRoute: typeof AuthenticatedGestaoRouteRoute
     }
     '/_authenticated/gestao/faturas': {
@@ -543,9 +583,11 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedGestaoRouteRouteChildren {
+  AuthenticatedGestaoAtividadeRoute: typeof AuthenticatedGestaoAtividadeRoute
   AuthenticatedGestaoContabilidadeRoute: typeof AuthenticatedGestaoContabilidadeRoute
   AuthenticatedGestaoDefinicoesRoute: typeof AuthenticatedGestaoDefinicoesRoute
   AuthenticatedGestaoEntradaRoute: typeof AuthenticatedGestaoEntradaRoute
+  AuthenticatedGestaoExportacaoRoute: typeof AuthenticatedGestaoExportacaoRoute
   AuthenticatedGestaoFaturasRoute: typeof AuthenticatedGestaoFaturasRoute
   AuthenticatedGestaoFornecedoresRoute: typeof AuthenticatedGestaoFornecedoresRoute
   AuthenticatedGestaoFuncionariosRoute: typeof AuthenticatedGestaoFuncionariosRoute
@@ -562,10 +604,12 @@ interface AuthenticatedGestaoRouteRouteChildren {
 
 const AuthenticatedGestaoRouteRouteChildren: AuthenticatedGestaoRouteRouteChildren =
   {
+    AuthenticatedGestaoAtividadeRoute: AuthenticatedGestaoAtividadeRoute,
     AuthenticatedGestaoContabilidadeRoute:
       AuthenticatedGestaoContabilidadeRoute,
     AuthenticatedGestaoDefinicoesRoute: AuthenticatedGestaoDefinicoesRoute,
     AuthenticatedGestaoEntradaRoute: AuthenticatedGestaoEntradaRoute,
+    AuthenticatedGestaoExportacaoRoute: AuthenticatedGestaoExportacaoRoute,
     AuthenticatedGestaoFaturasRoute: AuthenticatedGestaoFaturasRoute,
     AuthenticatedGestaoFornecedoresRoute: AuthenticatedGestaoFornecedoresRoute,
     AuthenticatedGestaoFuncionariosRoute: AuthenticatedGestaoFuncionariosRoute,

@@ -19,7 +19,10 @@ export class OtpDeliveryError extends Error {
   }
 }
 
-export async function deliverOtp(phone: string, code: string): Promise<{ channel: "whatsapp" | "log" }> {
+export async function deliverOtp(
+  phone: string,
+  code: string,
+): Promise<{ channel: "whatsapp" | "log" }> {
   const channel = process.env["OTP_CHANNEL"] || "whatsapp";
 
   if (channel === "log") {
@@ -33,9 +36,14 @@ export async function deliverOtp(phone: string, code: string): Promise<{ channel
   const token = process.env["WHATSAPP_TOKEN"];
   const phoneNumberId = process.env["WHATSAPP_PHONE_NUMBER_ID"];
   if (!token || !phoneNumberId) {
-    throw new OtpDeliveryError("O envio de códigos por WhatsApp não está configurado (WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID).");
+    throw new OtpDeliveryError(
+      "O envio de códigos por WhatsApp não está configurado (WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID).",
+    );
   }
-  const base = (process.env["WHATSAPP_API_BASE"] || "https://graph.facebook.com/v21.0").replace(/\/$/, "");
+  const base = (process.env["WHATSAPP_API_BASE"] || "https://graph.facebook.com/v21.0").replace(
+    /\/$/,
+    "",
+  );
   const template = process.env["WHATSAPP_TEMPLATE"] || "codigo_verificacao";
   const language = process.env["WHATSAPP_TEMPLATE_LANG"] || "pt_PT";
 
@@ -54,7 +62,12 @@ export async function deliverOtp(phone: string, code: string): Promise<{ channel
           // Modelos de autenticação: o código vai no corpo e no botão «Copiar código».
           components: [
             { type: "body", parameters: [{ type: "text", text: code }] },
-            { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: code }] },
+            {
+              type: "button",
+              sub_type: "url",
+              index: "0",
+              parameters: [{ type: "text", text: code }],
+            },
           ],
         },
       }),
@@ -66,7 +79,9 @@ export async function deliverOtp(phone: string, code: string): Promise<{ channel
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
     console.error("WhatsApp: envio recusado", res.status, detail.slice(0, 500));
-    throw new OtpDeliveryError(`O WhatsApp recusou o envio do código (${res.status}). Confirme o número de telemóvel.`);
+    throw new OtpDeliveryError(
+      `O WhatsApp recusou o envio do código (${res.status}). Confirme o número de telemóvel.`,
+    );
   }
   return { channel: "whatsapp" };
 }

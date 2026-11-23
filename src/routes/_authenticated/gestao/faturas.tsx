@@ -266,6 +266,7 @@ function InvoicesPage() {
                   <FileText className="size-5 shrink-0 text-muted-foreground" />
                   <span className="truncate font-semibold">{inv.file_name}</span>
                   <Badge variant={STATUS_VARIANTS[inv.status] ?? "secondary"}>{STATUS_LABELS[inv.status] ?? inv.status}</Badge>
+                  {inv.accounting_export_id ? <Badge variant="outline">Enviada à contabilidade</Badge> : null}
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-4 text-sm text-muted-foreground">
                   {inv.invoice_number && <span><Hash className="inline size-3.5" /> {inv.invoice_number}</span>}
@@ -501,6 +502,11 @@ function InvoiceDetail({
             description: it.description.trim() || products.find((p) => p.id === it.product_id)?.name || "Linha",
             quantity: Number(it.quantity),
             unit: lineUnit(it),
+            // Unidade escolhida no ecrã, explícita para o servidor (compra = multiplica pelo fator).
+            unitKind: (() => {
+              const p = products.find((x) => x.id === it.product_id);
+              return p && lineUnit(it) === p.purchase_unit ? ("purchase" as const) : ("stock" as const);
+            })(),
             unitPrice: it.unit_price != null ? Number(it.unit_price) : null,
             totalPrice: it.total_price != null ? Number(it.total_price) : null,
             lot: it.lot ?? null,
@@ -543,7 +549,20 @@ function InvoiceDetail({
     if (wasConfirmed && !stepUpId) return;
     setCancelling(true);
     try {
-      await doCancel({ data: { invoiceId, stepUpId } });
+      let res = await doCancel({ data: { invoiceId, stepUpId } });
+      if (!res.ok) {
+        // A anulação deixaria stock negativo (já saíram produtos desta fatura): pedir confirmação explícita.
+        const list = res.negative.map((n) => `• ${n.product}: fica com ${formatQty(n.after)} ${n.unit}`).join("\n");
+        const accepted = confirm(
+          `Anular esta fatura deixa stock negativo:\n${list || res.message}\n\nIsto acontece quando já saíram produtos desta fatura. O stock fica negativo até haver nova entrada ou acerto de inventário.\n\nAnular na mesma?`,
+        );
+        if (!accepted) {
+          toast.info("Anulação cancelada");
+          return;
+        }
+        res = await doCancel({ data: { invoiceId, stepUpId, acceptNegative: true } });
+        if (!res.ok) throw new Error(res.message);
+      }
       toast.success("Fatura anulada");
       await queryClient.invalidateQueries({ queryKey: ["invoices", invoiceId] });
       await queryClient.invalidateQueries({ queryKey: ["invoices"] });
@@ -828,10 +847,16 @@ function InvoiceDetail({
               <Badge variant="default" className="h-12 px-4 text-base">
                 <Check className="mr-2 size-4" /> Confirmada
               </Badge>
-              <Button type="button" variant="destructive" className="h-12 gap-2" onClick={handleCancel} disabled={cancelling}>
-                {cancelling ? <Loader2 className="size-5 animate-spin" /> : <X className="size-5" />}
-                Anular
-              </Button>
+              {invoice.accounting_export_id ? (
+                <p className="text-sm text-muted-foreground">
+                  Enviada para a contabilidade: já não pode ser anulada. Correções fazem-se com uma nota de crédito do fornecedor.
+                </p>
+              ) : (
+                <Button type="button" variant="destructive" className="h-12 gap-2" onClick={handleCancel} disabled={cancelling}>
+                  {cancelling ? <Loader2 className="size-5 animate-spin" /> : <X className="size-5" />}
+                  Anular
+                </Button>
+              )}
             </>
           )}
           {isCancelled && (

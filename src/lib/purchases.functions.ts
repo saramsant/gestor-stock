@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { lisbonDayEndExclusiveIso, lisbonDayStartIso } from "@/lib/dates";
+import { isoDateSchema } from "@/lib/validation";
 
 export type PurchaseLine = {
   movementId: string;
@@ -19,23 +21,33 @@ export type PurchaseLine = {
 };
 
 async function requireResponsavel(context: { supabase: any; userId: string }) {
-  const { data: isAdmin } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "responsavel" });
+  const { data: isAdmin } = await context.supabase.rpc("has_role", {
+    _user_id: context.userId,
+    _role: "responsavel",
+  });
   if (!isAdmin) throw new Error("Sem permissão");
 }
 
 /** Histórico de compras: movimentos de entrada, com filtros. */
 export const getPurchaseHistory = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { productId?: string; supplierId?: string; warehouseId?: string; from?: string; to?: string }) =>
-    z
-      .object({
-        productId: z.string().uuid().optional(),
-        supplierId: z.string().uuid().optional(),
-        warehouseId: z.string().uuid().optional(),
-        from: z.string().optional(),
-        to: z.string().optional(),
-      })
-      .parse(input),
+  .inputValidator(
+    (input: {
+      productId?: string;
+      supplierId?: string;
+      warehouseId?: string;
+      from?: string;
+      to?: string;
+    }) =>
+      z
+        .object({
+          productId: z.string().uuid().optional(),
+          supplierId: z.string().uuid().optional(),
+          warehouseId: z.string().uuid().optional(),
+          from: isoDateSchema.optional(),
+          to: isoDateSchema.optional(),
+        })
+        .parse(input),
   )
   .handler(async ({ data, context }) => {
     await requireResponsavel(context);
@@ -49,8 +61,11 @@ export const getPurchaseHistory = createServerFn({ method: "POST" })
       .limit(2000);
     if (data.productId) q = q.eq("product_id", data.productId);
     if (data.warehouseId) q = q.eq("warehouse_id", data.warehouseId);
-    if (data.from) q = q.gte("created_at", new Date(data.from).toISOString());
-    if (data.to) q = q.lte("created_at", new Date(data.to + "T23:59:59").toISOString());
+    // Filtro no servidor, antes do limite de linhas (o movimento guarda o fornecedor da fatura).
+    if (data.supplierId) q = q.eq("supplier_id", data.supplierId);
+    // Dias inteiros no fuso de Lisboa (o servidor corre em UTC).
+    if (data.from) q = q.gte("created_at", lisbonDayStartIso(data.from));
+    if (data.to) q = q.lt("created_at", lisbonDayEndExclusiveIso(data.to));
     const { data: rows, error } = await q;
     if (error) throw error;
 
@@ -58,7 +73,8 @@ export const getPurchaseHistory = createServerFn({ method: "POST" })
       .filter((m: any) => !m.invoice || m.invoice.status === "confirmada")
       .map((m: any) => {
         const supId = (m.invoice?.supplier_id as string | null) ?? m.supplier_id ?? null;
-        const supName = (m.invoice?.supplier?.name as string | null) ?? (m.supplier?.name as string | null) ?? "";
+        const supName =
+          (m.invoice?.supplier?.name as string | null) ?? (m.supplier?.name as string | null) ?? "";
         const price = m.unit_price == null ? null : Number(m.unit_price);
         return {
           movementId: m.id,
@@ -77,21 +93,29 @@ export const getPurchaseHistory = createServerFn({ method: "POST" })
         };
       });
 
-    const filtered = data.supplierId ? lines.filter((l) => l.supplierId === data.supplierId) : lines;
-    return filtered;
+    return lines;
   });
 
 /** URL temporária para abrir/descarregar o ficheiro da fatura (bucket privado). */
 export const getInvoiceDownloadUrl = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { invoiceId: string }) => z.object({ invoiceId: z.string().uuid() }).parse(input))
+  .inputValidator((input: { invoiceId: string }) =>
+    z.object({ invoiceId: z.string().uuid() }).parse(input),
+  )
   .handler(async ({ data, context }) => {
     await requireResponsavel(context);
-    const { data: inv, error } = await context.supabase.from("invoices").select("file_path").eq("id", data.invoiceId).single();
+    const { data: inv, error } = await context.supabase
+      .from("invoices")
+      .select("file_path")
+      .eq("id", data.invoiceId)
+      .single();
     if (error || !inv) throw new Error("Fatura não encontrada");
-    if (!inv.file_path) throw new Error("Esta fatura foi registada só pelo código QR, sem fotografia");
+    if (!inv.file_path)
+      throw new Error("Esta fatura foi registada só pelo código QR, sem fotografia");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: signed, error: sErr } = await supabaseAdmin.storage.from("invoices").createSignedUrl(inv.file_path, 300);
+    const { data: signed, error: sErr } = await supabaseAdmin.storage
+      .from("invoices")
+      .createSignedUrl(inv.file_path, 300);
     if (sErr || !signed) throw new Error("Não foi possível abrir o ficheiro");
     return signed.signedUrl;
   });

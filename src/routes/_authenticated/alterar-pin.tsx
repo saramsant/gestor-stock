@@ -18,7 +18,9 @@ const authRoute = getRouteApi("/_authenticated");
 
 function ChangePinPage() {
   const { me } = authRoute.useRouteContext();
-  const [step, setStep] = useState<"new" | "confirm">("new");
+  /** current: PIN atual ou código provisório (S10); new: PIN novo; confirm: repetição. */
+  const [step, setStep] = useState<"current" | "new" | "confirm">("current");
+  const [current, setCurrent] = useState("");
   const [first, setFirst] = useState("");
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,8 +28,21 @@ function ChangePinPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
+  const restart = () => {
+    setPin("");
+    setFirst("");
+    setCurrent("");
+    setStep("current");
+  };
+
   const submit = async () => {
     if (pin.length !== 6) return;
+    if (step === "current") {
+      setCurrent(pin);
+      setPin("");
+      setStep("new");
+      return;
+    }
     if (step === "new") {
       setFirst(pin);
       setPin("");
@@ -43,12 +58,10 @@ function ChangePinPage() {
     }
     setBusy(true);
     try {
-      const res = await change({ data: { newPin: pin } });
+      const res = await change({ data: { currentPin: current, newPin: pin } });
       if (!res.ok) {
         toast.error(res.error);
-        setPin("");
-        setFirst("");
-        setStep("new");
+        restart();
         return;
       }
       toast.success("PIN alterado com sucesso");
@@ -71,12 +84,22 @@ function ChangePinPage() {
             <KeyRound className="size-7" />
           </div>
           <h2 className="text-xl font-bold">
-            {step === "new" ? "Escolha o seu novo PIN" : "Repita o novo PIN"}
+            {step === "current"
+              ? me.staff.mustChangePin
+                ? "Introduza o código provisório"
+                : "Introduza o seu PIN atual"
+              : step === "new"
+                ? "Escolha o seu novo PIN"
+                : "Repita o novo PIN"}
           </h2>
           <p className="mt-1 text-muted-foreground">
-            {me.staff.mustChangePin
-              ? "Por segurança, tem de definir um PIN pessoal de 6 dígitos."
-              : "6 dígitos. Não partilhe o seu PIN."}
+            {step === "current"
+              ? me.staff.mustChangePin
+                ? "O código de 6 dígitos que o responsável lhe entregou."
+                : "Para confirmar que é mesmo você."
+              : me.staff.mustChangePin
+                ? "Por segurança, tem de definir um PIN pessoal de 6 dígitos."
+                : "6 dígitos. Não partilhe o seu PIN."}
           </p>
         </div>
         <div className="rounded-3xl border bg-card p-6 shadow-sm">
@@ -89,7 +112,7 @@ function ChangePinPage() {
             onSubmit={submit}
             disabled={busy}
             canSubmit={pin.length === 6}
-            submitLabel={step === "new" ? "Seguinte" : "Guardar"}
+            submitLabel={step === "confirm" ? "Guardar" : "Seguinte"}
           />
         </div>
       </div>

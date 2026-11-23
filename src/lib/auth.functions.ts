@@ -13,19 +13,29 @@ export const pinSchema = z
   .trim()
   .regex(/^\d{6}$/, "O PIN deve ter 6 dígitos");
 
-/** PIN no login: aceita ainda 4–5 dígitos para quem não mudou para o PIN de 6. */
-export const loginPinSchema = z
-  .string()
-  .trim()
-  .regex(/^\d{4,6}$/, "O PIN deve ter entre 4 e 6 dígitos");
+/** PIN no login: 6 dígitos (desde a Fase R1 todos têm PIN ou código provisório de 6). */
+export const loginPinSchema = pinSchema;
 
 const WINDOW_MINUTES = 15;
 /** Falhas permitidas por aparelho (o requisito "8 tentativas"). */
 const MAX_FAILED_PER_DEVICE = 8;
-/** Falhas por IP: todos os aparelhos do lar partilham o mesmo IP público. */
+/**
+ * Falhas por IP numa janela de 15 min (todos os aparelhos do lar partilham o mesmo IP público).
+ * A partir da 5.ª, cada tentativa espera mais (1 s, 2 s, 4 s… até 30 s); às 20 o IP fica bloqueado.
+ * Não há bloqueio global (impediria a instituição inteira de entrar): falhas anormais
+ * aparecem como aviso no Painel do responsável (login_failures_recent).
+ */
 const MAX_FAILED_PER_IP = 20;
-/** Falhas no total, venham de onde vierem (contra ataques distribuídos). */
-const MAX_FAILED_GLOBAL = 60;
+const DELAY_AFTER_FAILURES = 5;
+const MAX_DELAY_MS = 30_000;
+/** Mudanças de PIN por funcionário e por hora. */
+const MAX_PIN_CHANGES_PER_HOUR = 10;
+
+/** Espera antes de verificar o PIN, conforme as falhas anteriores deste IP. */
+export function loginDelayMs(previousFailures: number) {
+  if (previousFailures < DELAY_AFTER_FAILURES) return 0;
+  return Math.min(MAX_DELAY_MS, 1000 * 2 ** (previousFailures - DELAY_AFTER_FAILURES));
+}
 /** Tentativas de mudança de PIN que colidem com o PIN de outra pessoa, por hora. */
 const MAX_PIN_CONFLICTS_PER_HOUR = 3;
 
@@ -79,17 +89,35 @@ export const loginWithPin = createServerFn({ method: "POST" })
       if (filter) q = q.eq(filter.col, filter.value);
       return q.then((r) => r.count ?? 0);
     };
-    const [byDevice, byIp, global] = await Promise.all([
-      data.deviceId ? failures({ col: "device_id", value: data.deviceId }) : Promise.resolve(0),
-      failures({ col: "ip", value: ip }),
-      failures(),
-    ]);
-    if (byDevice >= MAX_FAILED_PER_DEVICE || byIp >= MAX_FAILED_PER_IP || global >= MAX_FAILED_GLOBAL) {
-      return {
-        ok: false as const,
-        error: `Demasiadas tentativas. Aguarde ${WINDOW_MINUTES} minutos e tente de novo.`,
-      };
-    }
+    const counts = () =>
+      Promise.all([
+        data.deviceId ? failures({ col: "device_id", value: data.deviceId }) : Promise.resolve(0),
+        failures({ col: "ip", value: ip }),
+      ]);
+    const blocked = (byDevice: number, byIp: number) =>
+      byIp >= MAX_FAILED_PER_IP
+        ? `Demasiadas tentativas a partir desta rede. Aguarde ${WINDOW_MINUTES} minutos e tente de novo.`
+        : byDevice >= MAX_FAILED_PER_DEVICE
+          ? `Demasiadas tentativas neste aparelho. Aguarde ${WINDOW_MINUTES} minutos e tente de novo.`
+          : null;
+
+    const [deviceBefore, ipBefore] = await counts();
+    const stop = blocked(deviceBefore, ipBefore);
+    if (stop) return { ok: false as const, error: stop };
+
+    // A tentativa fica registada já (como falhada) e só passa a «sucesso» no fim:
+    // pedidos em paralelo contam uns com os outros e não contornam o limite.
+    const { data: attempt } = await supabaseAdmin
+      .from("login_attempts")
+      .insert({ ip, device_id: data.deviceId, success: false })
+      .select("id")
+      .single();
+    const [deviceNow, ipNow] = await counts();
+    const stopNow = blocked(deviceNow - 1, ipNow - 1);
+    if (stopNow) return { ok: false as const, error: stopNow };
+
+    const delay = loginDelayMs(ipNow - 1);
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
 
     const { data: staffId, error: verifyError } = await supabaseAdmin.rpc("verify_pin", {
       _pin: data.pin,
@@ -101,18 +129,29 @@ export const loginWithPin = createServerFn({ method: "POST" })
     }
 
     if (!staffId) {
-      await supabaseAdmin.from("login_attempts").insert({ ip, device_id: data.deviceId, success: false });
       return { ok: false as const, error: "PIN incorreto." };
     }
 
     const { data: staff, error: staffError } = await supabaseAdmin
       .from("staff")
-      .select("id, name, auth_user_id, must_change_pin, active")
+      .select("id, name, auth_user_id, must_change_pin, active, pin_provisional_expires_at")
       .eq("id", staffId)
       .single();
 
     if (staffError || !staff || !staff.active) {
       return { ok: false as const, error: "Utilizador inativo." };
+    }
+
+    // Código provisório (gerado pelo responsável) fora do prazo de 72 h.
+    if (
+      staff.must_change_pin &&
+      staff.pin_provisional_expires_at &&
+      new Date(staff.pin_provisional_expires_at) < new Date()
+    ) {
+      return {
+        ok: false as const,
+        error: "O seu código provisório expirou. Peça um código novo ao responsável.",
+      };
     }
 
     let authUserId = staff.auth_user_id;
@@ -157,12 +196,19 @@ export const loginWithPin = createServerFn({ method: "POST" })
       .select("role")
       .eq("staff_id", staff.id);
 
-    await supabaseAdmin.from("login_attempts").insert({ ip, device_id: data.deviceId, success: true, staff_id: staff.id });
-    // Limpeza: o histórico de tentativas só é preciso para as janelas de bloqueio.
-    await supabaseAdmin
-      .from("login_attempts")
-      .delete()
-      .lt("created_at", new Date(Date.now() - 7 * 86_400_000).toISOString());
+    if (attempt) {
+      await supabaseAdmin
+        .from("login_attempts")
+        .update({ success: true, staff_id: staff.id })
+        .eq("id", attempt.id);
+    } else {
+      await supabaseAdmin
+        .from("login_attempts")
+        .insert({ ip, device_id: data.deviceId, success: true, staff_id: staff.id });
+    }
+    // (A limpeza das tentativas antigas é feita todos os dias por purge_technical_data.)
+    const { audit } = await import("@/lib/server/audit");
+    await audit(staff.id, "login", { ip, deviceId: data.deviceId, provisional: staff.must_change_pin });
 
     return {
       ok: true as const,
@@ -199,7 +245,10 @@ export const getMe = createServerFn({ method: "GET" })
 
 export const changeMyPin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { newPin: string }) => ({ newPin: pinSchema.parse(input.newPin) }))
+  .inputValidator((input: { currentPin: string; newPin: string }) => ({
+    currentPin: pinSchema.parse(input.currentPin),
+    newPin: pinSchema.parse(input.newPin),
+  }))
   .handler(async ({ data, context }) => {
     const { data: staff } = await context.supabase
       .from("staff")
@@ -209,6 +258,10 @@ export const changeMyPin = createServerFn({ method: "POST" })
     if (!staff) throw new Error("Funcionário não encontrado");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { takeRateLimit, HOUR } = await import("@/lib/server/rate-limit");
+    if (!(await takeRateLimit(`pin:change:${staff.id}`, MAX_PIN_CHANGES_PER_HOUR, HOUR))) {
+      return { ok: false as const, error: "Demasiadas tentativas de mudar o PIN na última hora. Tente mais tarde." };
+    }
 
     // Cada "PIN já em uso" revela o PIN de um colega: limitar estas respostas.
     const hourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
@@ -219,27 +272,31 @@ export const changeMyPin = createServerFn({ method: "POST" })
       .eq("staff_id", staff.id)
       .gte("created_at", hourAgo);
     if ((conflicts ?? 0) >= MAX_PIN_CONFLICTS_PER_HOUR) {
-      return { ok: false as const, error: "Demasiadas tentativas. Peça ao responsável para redefinir o seu PIN." };
+      return { ok: false as const, error: "Demasiadas tentativas. Peça ao responsável um código provisório novo." };
     }
 
-    const { data: inUse } = await supabaseAdmin.rpc("pin_in_use", {
+    // Confirma o PIN atual (ou código provisório), verifica repetidos e grava numa só transação
+    // (função SQL `change_staff_pin`, com trinco).
+    const { data: result, error } = await supabaseAdmin.rpc("change_staff_pin", {
+      _staff_id: staff.id,
+      _current: data.currentPin,
       _pin: data.newPin,
-      _exclude_staff: staff.id,
     });
-    if (inUse) {
-      await supabaseAdmin
-        .from("login_attempts")
-        .insert({ ip: clientIp(), kind: "pin_conflict", staff_id: staff.id, success: false });
-      return { ok: false as const, error: "Esse PIN não pode ser usado. Escolha outro." };
+    if (error) throw new Error(error.message);
+    switch (result) {
+      case "ok": {
+        const { audit } = await import("@/lib/server/audit");
+        await audit(staff.id, "pin_changed");
+        return { ok: true as const };
+      }
+      case "wrong_current":
+        return { ok: false as const, error: "O PIN atual (ou o código provisório) está errado.", field: "current" as const };
+      case "expired":
+        return { ok: false as const, error: "O seu código provisório expirou. Peça um código novo ao responsável." };
+      case "same":
+        return { ok: false as const, error: "O PIN novo tem de ser diferente do atual." };
+      default:
+        await supabaseAdmin.from("login_attempts").insert({ ip: clientIp(), kind: "pin_conflict", staff_id: staff.id, success: false });
+        return { ok: false as const, error: "Esse PIN não pode ser usado. Escolha outro." };
     }
-
-    const { data: hash } = await supabaseAdmin.rpc("hash_pin", { _pin: data.newPin });
-    if (!hash) throw new Error("Erro ao encriptar PIN");
-
-    const { error } = await supabaseAdmin
-      .from("staff")
-      .update({ pin_hash: hash, must_change_pin: false })
-      .eq("id", staff.id);
-    if (error) throw error;
-    return { ok: true as const };
   });

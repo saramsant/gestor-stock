@@ -267,7 +267,7 @@ export function ProductGrid({
               title={p.name}
               subtitle={p.category?.name ?? undefined}
               badge={availableFor(p) > 0 ? `${formatQty(p.stock)} ${p.stock_unit}` : "Sem stock"}
-              warn={p.stock <= Number(p.min_stock)}
+              warn={Number(p.min_stock) > 0 && p.stock < Number(p.min_stock)}
               tone={tone}
               selected={selectedIds?.has(p.id)}
               disabled={availableFor(p) <= 0}

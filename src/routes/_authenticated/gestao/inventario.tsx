@@ -229,6 +229,12 @@ function CountScreen({ countId, onBack }: { countId: string; onBack: () => void 
         }
       />
 
+      {!closed ? (
+        <p className="mb-3 text-sm text-muted-foreground">
+          O teórico é o stock no início da contagem. A diferença já desconta as saídas e entradas registadas desde então, por isso pode
+          continuar a dar saídas enquanto conta.
+        </p>
+      ) : null}
       <div className="mb-3 flex flex-wrap gap-2">
         <Chip active={filter === "all"} onClick={() => setFilter("all")}>
           Todos ({total})

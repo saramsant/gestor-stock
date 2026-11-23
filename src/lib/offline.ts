@@ -18,7 +18,13 @@ const KEY = "stocks.offline.queue.v1";
 /** Registos que o servidor recusou ao sincronizar (ex.: stock insuficiente) — mostrados a quem os fez. */
 const REJECTED_KEY = "stocks.offline.rejected.v1";
 
-export type RejectedOp = { id: string; label: string; error: string; createdAt: string; staffId: string | null };
+export type RejectedOp = {
+  id: string;
+  label: string;
+  error: string;
+  createdAt: string;
+  staffId: string | null;
+};
 
 function listRejected(): RejectedOp[] {
   if (typeof window === "undefined") return [];
@@ -74,17 +80,31 @@ export function listPending(): PendingOp[] {
   }
 }
 
-function write(ops: PendingOp[]) {
+/** Grava a fila. Devolve false se o aparelho não deixou guardar (memória cheia, modo privado…). */
+function write(ops: PendingOp[]): boolean {
+  let ok = true;
   try {
     window.localStorage.setItem(KEY, JSON.stringify(ops));
-  } catch {
-    /* espaço cheio — ignorar */
+  } catch (e) {
+    console.error("Fila offline: não foi possível guardar", e);
+    ok = false;
   }
   emit();
+  return ok;
+}
+
+export class OfflineStorageError extends Error {
+  constructor() {
+    super(
+      "Sem rede e sem espaço neste aparelho para guardar o registo. Não foi registado: tente de novo quando houver rede.",
+    );
+    this.name = "OfflineStorageError";
+  }
 }
 
 function enqueue(op: PendingOp) {
-  write([...listPending().filter((o) => o.id !== op.id), op]);
+  // M19: se não ficar guardado, o registo não pode desaparecer em silêncio.
+  if (!write([...listPending().filter((o) => o.id !== op.id), op])) throw new OfflineStorageError();
 }
 
 function removeOp(id: string) {
@@ -98,21 +118,33 @@ function belongsTo(op: PendingOp, staffId: string) {
 
 async function send(op: PendingOp) {
   if (op.kind === "exit") return registerExits({ data: { ...op.payload, clientOpId: op.id } });
-  if (op.kind === "temperature") return recordTemperature({ data: { ...op.payload, clientOpId: op.id } });
+  if (op.kind === "temperature")
+    return recordTemperature({ data: { ...op.payload, clientOpId: op.id } });
   return recordCleaning({ data: { ...op.payload, clientOpId: op.id } });
 }
 
-/** Erro de rede (vale a pena voltar a tentar) vs. erro de dados (descartar). */
-function isNetworkError(e: unknown) {
+/**
+ * Erro de rede (vale a pena voltar a tentar) vs. erro do servidor (descartar e mostrar).
+ * M19: decide-se pelo tipo do erro e não pelo texto: quando o pedido não chega ao servidor,
+ * o fetch falha com TypeError; os erros do servidor chegam como Error com a mensagem dele.
+ */
+export function isNetworkError(e: unknown) {
   if (typeof navigator !== "undefined" && !navigator.onLine) return true;
-  const msg = e instanceof Error ? e.message : String(e);
-  return /fetch|network|offline|Load failed|timeout|ECONN|Failed to fetch/i.test(msg);
+  if (e instanceof TypeError) return true;
+  if (
+    e instanceof DOMException &&
+    (e.name === "AbortError" || e.name === "TimeoutError" || e.name === "NetworkError")
+  )
+    return true;
+  return false;
 }
 
 let syncing = false;
 
 /** Envia o que está em fila e pertence a `staffId`. */
-export async function syncPending(staffId: string): Promise<{ sent: number; failed: number; discarded: number }> {
+export async function syncPending(
+  staffId: string,
+): Promise<{ sent: number; failed: number; discarded: number }> {
   if (syncing) return { sent: 0, failed: 0, discarded: 0 };
   syncing = true;
   let sent = 0;
@@ -132,7 +164,13 @@ export async function syncPending(staffId: string): Promise<{ sent: number; fail
         console.error("Registo offline rejeitado", op, e);
         writeRejected([
           ...listRejected(),
-          { id: op.id, label: op.label, error: e instanceof Error ? e.message : String(e), createdAt: op.createdAt, staffId: op.staffId },
+          {
+            id: op.id,
+            label: op.label,
+            error: e instanceof Error ? e.message : String(e),
+            createdAt: op.createdAt,
+            staffId: op.staffId,
+          },
         ]);
         removeOp(op.id);
         discarded++;
@@ -149,7 +187,9 @@ export async function syncPending(staffId: string): Promise<{ sent: number; fail
  * O id da operação é criado antes da primeira tentativa e mantido na fila,
  * para que um reenvio nunca duplique o registo.
  */
-export async function submitOrQueue<R = unknown>(op: NewOp): Promise<{ queued: boolean; result?: R }> {
+export async function submitOrQueue<R = unknown>(
+  op: NewOp,
+): Promise<{ queued: boolean; result?: R }> {
   const full = { ...op, id: crypto.randomUUID(), createdAt: new Date().toISOString() } as PendingOp;
   const offline = typeof navigator !== "undefined" && !navigator.onLine;
   if (offline) {

@@ -100,7 +100,7 @@ function ResidentsPage() {
     setImporting(true);
     try {
       const res = await importFn({ data: { rows: preview } });
-      toast.success(`${res.count} utentes importados`);
+      toast.success(`${res.count} utentes importados${res.skipped ? ` · ${res.skipped} já existiam ou estavam repetidos (ignorados)` : ""}`);
       await queryClient.invalidateQueries({ queryKey: ["residents"] });
       setPreview(null);
     } catch (e) {

@@ -8,6 +8,18 @@ App de gestão de stocks (3 armazéns), saídas, faturas e registos HACCP (rece�
 
 Não depende do Lovable.
 
+**Objetivo:** os utentes da instituição têm sempre os alimentos seguros e os produtos de cuidado de que precisam. **Métrica:** saídas de stock confirmadas por dia.
+
+## Começar a usar com dados reais
+
+A base de dados nasce **sem produtos nem fornecedores** (só armazéns, categorias, zonas, equipamentos de frio e tarefas de limpeza genéricos, editáveis na Gestão). Depois da instalação:
+
+1. `bun run admin:pin` (ver «Instalação», passo 1.4) — PIN provisório e telemóvel do Administrador.
+2. O Administrador entra, escolhe o PIN e, em **Gestão → Funcionários**, cria as pessoas (cada uma recebe um código provisório para imprimir e entregar).
+3. Em **Gestão**: ajustar categorias, zonas, equipamentos e tarefas; criar os **produtos** (ou deixá-los nascer das primeiras faturas) e os **fornecedores** (criados automaticamente ao confirmar faturas).
+4. Registar o stock inicial com **Entrada de stock** (ou com as primeiras faturas) e, se for preciso, acertar com um **Inventário**.
+5. No fim de cada mês, **Gestão → Contabilidade** exporta as faturas e os consumos para o gabinete de contabilidade.
+
 ## Variáveis de ambiente
 
 Ver [.env.example](.env.example).
@@ -103,6 +115,47 @@ bun run dev                              # http://localhost:8080
 ```
 
 Para testar no mesmo motor da produção: `bun run build`, criar `.output/server/.dev.vars` com as variáveis do servidor e correr `bunx wrangler dev --config .output/server/wrangler.json`.
+
+## Sessões (produção)
+
+A sessão termina no browser ao fim de 5 minutos sem atividade e o token só é renovado com atividade. Para que também expire **no servidor**, configure no painel do Supabase (Authentication → Sessions / JWT):
+
+- **JWT expiry**: `600` segundos (10 minutos), igual ao `supabase/config.toml` local;
+- no plano Pro, **Inactivity timeout**: 15 minutos (opcional, reforça o anterior).
+
+## Tarefas automáticas
+
+A limpeza dos dados técnicos (tentativas de login e contadores com mais de 30 dias, operações offline com mais de 90 dias, códigos de confirmação e assinaturas não usadas) corre todos os dias às 03:30 UTC com o **pg_cron**, agendada pela migração da Fase R5. Se o pg_cron não estiver disponível no projeto, a migração continua e avisa; nesse caso, ative-o em Database → Extensions e volte a agendar `select public.purge_technical_data()`.
+
+## Testes da base de dados
+
+As regras de permissões (RLS) e as funções de negócio têm testes pgTAP em `supabase/tests/`. Correm contra o Supabase local, cada ficheiro dentro de uma transação que é desfeita no fim (não deixam dados).
+
+```sh
+npx supabase@2 start          # se ainda não estiver a correr
+bun run test:db               # corre os testes
+bun run test:db --reset       # recria a base local com as migrações e corre os testes
+```
+
+Os testes marcados com `todo()` descrevem correções ainda por fazer ([docs/PLANO-CORRECOES.md](docs/PLANO-CORRECOES.md)). Não fazem falhar a execução, mas são listados no fim. Quando uma correção é feita, retira-se o `todo()` correspondente.
+
+- `supabase/tests/helpers/fixtures.psql`: funcionários de teste (responsável, auxiliar, cozinha, PIN por mudar, conta sem funcionário), stock inicial, fatura, receção e inventário; utilitários `tests.as_user()`, `tests.try()`, `tests.count()`.
+- `supabase/tests/database/*.test.sql`: leitura por papel, escritas diretas, saídas, entradas e HACCP, faturas, inventário e códigos de confirmação.
+
+## Testes E2E (browser)
+
+Percorrem a aplicação num browser (Playwright) contra o **Supabase local** e um **simulador** do WhatsApp e do Claude (`e2e/mock-server.mjs`, porta 5398). Nunca usam o `.env` (que aponta para o Supabase remoto): as variáveis vêm de `npx supabase@2 status`, e os scripts recusam correr se a API não for local.
+
+```sh
+npx supabase@2 start                     # se ainda não estiver a correr
+bun run test:e2e                         # todos (recria a base local antes de cada ficheiro)
+sh e2e/run.sh r4                         # só um
+```
+
+- `e2e/run.sh` arranca o simulador e o servidor de desenvolvimento na porta 5310 (`e2e/dev.sh`), se não estiverem a correr, e pára-os no fim.
+- `e2e/seed.sh` recria a base local com as migrações e cria os dados de teste: Administrador (PIN 135790), Ana Auxiliar (246802), Carlos Cozinha (369258), uma utente e stock com preço.
+- `e2e/r1.mjs` … `r4.mjs`: um ficheiro por fase do plano de correções. Os utilitários comuns estão em `e2e/lib.mjs`.
+- O browser é o Chromium do Playwright já instalado (`npx playwright install chromium-headless-shell`) ou o indicado em `E2E_CHROMIUM`.
 
 ## Cópias de segurança
 

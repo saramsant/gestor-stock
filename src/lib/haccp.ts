@@ -16,7 +16,7 @@ export const haccpSchema = z.object({
   packagingStatus: z.enum(["boa", "danificada"]).default("boa"),
   correctiveAction: z.string().trim().max(500).nullable().optional(),
   /** PIN do responsável que assina a receção (validado no servidor; nunca é guardado). */
-  signaturePin: z.string().trim().regex(/^\d{4,6}$/, "Introduza o PIN do responsável que assina"),
+  signaturePin: z.string().trim().regex(/^\d{6}$/, "Introduza o PIN (6 dígitos) do responsável que assina"),
   note: z.string().trim().max(300).nullable().optional(),
 });
 export type HaccpInput = z.input<typeof haccpSchema>;
