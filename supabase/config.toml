@@ -1,1 +1,7 @@
-project_id = "sjuyglkwocgqxgefoqld"
+project_id = "gestao-stocks"
+
+# Só para o Supabase local. Em produção, as mesmas definições fazem-se no painel do
+# Supabase (Authentication → Sessions / JWT): ver README, «Sessões».
+[auth]
+# Duração do token de acesso: 10 minutos (M16). Sem atividade, a sessão expira no servidor.
+jwt_expiry = 600

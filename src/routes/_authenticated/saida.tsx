@@ -13,6 +13,7 @@ import {
   StockWarning,
   SuccessScreen,
   SummaryRow,
+  exceedsStock,
   formatQty,
 } from "@/components/app/exit-ui";
 import { hasRole } from "@/lib/auth-client";
@@ -66,6 +67,7 @@ function ResidentExitPage() {
     setBusy(true);
     try {
       const { queued } = await submitOrQueue({
+        staffId: me.staff.id,
         kind: "exit",
         label: `Saída: ${product.name} × ${qty} → ${resident.name}`,
         payload: { items: [{ productId: product.id, quantity: qty }], residentId: resident.id },
@@ -78,7 +80,7 @@ function ResidentExitPage() {
       setStep("done");
     } catch (e) {
       console.error(e);
-      toast.error("Não foi possível registar a saída. Tente novamente.");
+      toast.error(e instanceof Error && e.message ? e.message : "Não foi possível registar a saída. Tente novamente.");
     } finally {
       setBusy(false);
     }
@@ -149,7 +151,7 @@ function ResidentExitPage() {
             <Button variant="outline" className="h-14 rounded-2xl text-lg" onClick={() => setStep("product")}>
               Voltar
             </Button>
-            <Button className="h-14 rounded-2xl text-lg" disabled={qty <= 0} onClick={() => setStep("confirm")}>
+            <Button className="h-14 rounded-2xl text-lg" disabled={qty <= 0 || exceedsStock(product, qty)} onClick={() => setStep("confirm")}>
               Seguinte
             </Button>
           </div>

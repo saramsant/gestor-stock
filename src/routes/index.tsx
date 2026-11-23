@@ -1,7 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { meQuery } from "@/lib/queries";
-import { homeFor } from "@/lib/auth-client";
+import { homeFor, isSessionStale, signOutEverywhere } from "@/lib/auth-client";
 
 export const Route = createFileRoute("/")({
   ssr: false,
@@ -16,6 +16,10 @@ export const Route = createFileRoute("/")({
   beforeLoad: async ({ context }) => {
     const { data } = await supabase.auth.getSession();
     if (!data.session) throw redirect({ to: "/login" });
+    if (isSessionStale()) {
+      await signOutEverywhere(context.queryClient);
+      throw redirect({ to: "/login" });
+    }
     const me = await context.queryClient.ensureQueryData(meQuery).catch(() => null);
     if (!me) {
       await supabase.auth.signOut();

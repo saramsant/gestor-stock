@@ -1,0 +1,32 @@
+-- =====================================================================
+-- Produtos e fornecedores de DEMONSTRAÇÃO, só para os testes (pgTAP e E2E).
+-- Os mesmos que a migração inicial criava e que a migração
+-- 20261123150000_remover_dados_exemplo.sql retira das bases reais.
+-- Nunca correr em produção.
+-- =====================================================================
+INSERT INTO public.products (warehouse_id, category_id, name, purchase_unit, stock_unit, consumption_unit, purchase_to_stock, stock_to_consumption, min_stock, requires_lot, requires_expiry, refrigerated, last_price)
+SELECT w.id, c.id, p.name, p.pu, p.su, p.cu, p.pts, p.stc, p.min, p.lot, p.exp, p.refr, p.price
+FROM (VALUES
+  ('alimentar','Mercearia','Arroz Carolino','saco 5 kg','kg','kg',5,1,20,true,true,false,1.10),
+  ('alimentar','Mercearia','Massa Esparguete','caixa 12 pacotes','pacote 500 g','pacote 500 g',12,1,24,true,true,false,0.85),
+  ('alimentar','Mercearia','Azeite Virgem Extra','caixa 6 garrafas','garrafa 1 L','garrafa 1 L',6,1,6,true,true,false,6.50),
+  ('alimentar','Laticínios','Leite Meio-Gordo UHT','palete 6 pacotes','pacote 1 L','pacote 1 L',6,1,48,true,true,false,0.79),
+  ('alimentar','Laticínios','Iogurte Natural','caixa 24 unidades','unidade','unidade',24,1,48,true,true,true,0.32),
+  ('alimentar','Carne e Peixe','Frango Inteiro Congelado','caixa 10 kg','kg','kg',10,1,20,true,true,true,2.90),
+  ('alimentar','Bebidas','Água 1,5 L','pack 6 garrafas','garrafa','garrafa',6,1,60,false,true,false,0.25),
+  ('higiene','Fraldas','Fralda Adulto Tamanho M','caixa 5000 unidades','pacote 10 unidades','fralda',500,10,50,false,false,false,0.45),
+  ('higiene','Fraldas','Fralda Adulto Tamanho L','caixa 5000 unidades','pacote 10 unidades','fralda',500,10,50,false,false,false,0.48),
+  ('higiene','Cremes e Higiene Corporal','Creme Barreira 200 ml','caixa 12 tubos','tubo','tubo',12,1,6,true,true,false,3.20),
+  ('higiene','Cremes e Higiene Corporal','Toalhitas Húmidas','caixa 12 embalagens','embalagem 80 un','embalagem 80 un',12,1,12,false,true,false,1.40),
+  ('higiene','Luvas e Descartáveis','Luvas Nitrilo M','caixa 10 embalagens','embalagem 100 un','embalagem 100 un',10,1,10,true,true,false,5.90),
+  ('limpeza','Detergentes','Detergente Multiusos 5 L','fardo 4 garrafões','garrafão 5 L','garrafão 5 L',4,1,4,false,false,false,7.80),
+  ('limpeza','Desinfetantes','Lixívia 5 L','fardo 4 garrafões','garrafão 5 L','garrafão 5 L',4,1,4,false,false,false,2.10),
+  ('limpeza','Papel e Sacos','Papel Higiénico Industrial','fardo 6 rolos','rolo','rolo',6,1,24,false,false,false,1.35)
+) AS p(wcode, cname, name, pu, su, cu, pts, stc, min, lot, exp, refr, price)
+JOIN public.warehouses w ON w.code = p.wcode
+JOIN public.categories c ON c.warehouse_id = w.id AND c.name = p.cname;
+
+INSERT INTO public.suppliers (name, nif) VALUES
+  ('Makro Portugal', '500000000'),
+  ('Distribuidora Alimentar Local', NULL),
+  ('Higiene & Cuidados Lda', NULL);

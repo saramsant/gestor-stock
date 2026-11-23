@@ -6,7 +6,7 @@ import { Package } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { loginWithPin } from "@/lib/auth.functions";
-import { homeFor } from "@/lib/auth-client";
+import { getDeviceId, homeFor, isSessionStale, markActivity, signOutEverywhere } from "@/lib/auth-client";
 import { NumPad, PinDots } from "@/components/app/NumPad";
 
 export const Route = createFileRoute("/login")({
@@ -31,22 +31,25 @@ function LoginPage() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session) navigate({ to: "/", replace: true });
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!data.session) return;
+      if (isSessionStale()) await signOutEverywhere(queryClient);
+      else navigate({ to: "/", replace: true });
     });
-  }, [navigate]);
+  }, [navigate, queryClient]);
 
   const submit = useCallback(async () => {
-    if (pin.length < 4 || busy) return;
+    if (pin.length !== 6 || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await login({ data: { pin } });
+      const result = await login({ data: { pin, deviceId: getDeviceId() } });
       if (!result.ok) {
         setError(result.error);
         setPin("");
         return;
       }
+      markActivity();
       const { error: sessionError } = await supabase.auth.setSession(result.session);
       if (sessionError) throw sessionError;
       queryClient.clear();
@@ -100,7 +103,7 @@ function LoginPage() {
             onBackspace={() => setPin((p) => p.slice(0, -1))}
             onSubmit={submit}
             disabled={busy}
-            canSubmit={pin.length >= 4}
+            canSubmit={pin.length === 6}
             submitLabel={busy ? "..." : "Entrar"}
           />
         </div>

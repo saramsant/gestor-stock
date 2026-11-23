@@ -1,6 +1,7 @@
-import { ShieldCheck, AlertTriangle } from "lucide-react";
+import { ShieldCheck, AlertTriangle, KeyRound } from "lucide-react";
 import { NativeSelect, TextField, toNum } from "@/components/app/form";
 import { REFRIGERATED_MAX_TEMP, type Finding, NC_TYPE_LABEL } from "@/lib/haccp";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 export type HaccpFormState = {
@@ -9,18 +10,22 @@ export type HaccpFormState = {
   tempUnknown: boolean;
   packaging: "boa" | "danificada";
   correctiveAction: string;
-  signed: boolean;
+  /** PIN do responsável que assina a receção. */
+  pin: string;
 };
 
-export const emptyHaccp = (): HaccpFormState => ({ temperature: "", tempUnknown: false, packaging: "boa", correctiveAction: "", signed: false });
+export const emptyHaccp = (): HaccpFormState => ({ temperature: "", tempUnknown: false, packaging: "boa", correctiveAction: "", pin: "" });
 
-export function haccpToInput(state: HaccpFormState, signerName: string) {
+/** A receção está assinada (PIN de 6 dígitos introduzido). */
+export const isSigned = (state: HaccpFormState) => /^\d{6}$/.test(state.pin);
+
+export function haccpToInput(state: HaccpFormState) {
   return {
     transportTemperature: state.tempUnknown ? null : state.temperature.trim() ? toNum(state.temperature) : null,
     temperatureUnknown: state.tempUnknown,
     packagingStatus: state.packaging,
     correctiveAction: state.correctiveAction.trim() || null,
-    signedByName: signerName,
+    signaturePin: state.pin,
   };
 }
 
@@ -29,14 +34,15 @@ export function HaccpBlock({
   onChange,
   refrigerated,
   findings,
-  signerName,
+  maxTemp = REFRIGERATED_MAX_TEMP,
   disabled,
 }: {
   state: HaccpFormState;
   onChange: (s: HaccpFormState) => void;
   refrigerated: boolean;
   findings: Finding[];
-  signerName: string;
+  /** Limite de temperatura dos refrigerados (Definições). */
+  maxTemp?: number;
   disabled?: boolean | undefined;
 }) {
   const set = (patch: Partial<HaccpFormState>) => onChange({ ...state, ...patch });
@@ -52,8 +58,8 @@ export function HaccpBlock({
             value={state.temperature}
             onChange={(v) => set({ temperature: v, tempUnknown: false })}
             inputMode="decimal"
-            placeholder={refrigerated ? `≤ ${REFRIGERATED_MAX_TEMP}` : "opcional"}
-            hint={refrigerated ? `Produto refrigerado: limite ${REFRIGERATED_MAX_TEMP}°C` : undefined}
+            placeholder={refrigerated ? `≤ ${maxTemp}` : "opcional"}
+            hint={refrigerated ? `Produto refrigerado: limite ${maxTemp}°C` : undefined}
             disabled={state.tempUnknown}
           />
           <label className="flex cursor-pointer items-center gap-2 text-sm">
@@ -104,22 +110,24 @@ export function HaccpBlock({
         </p>
       )}
 
-      <label
-        className={cn(
-          "flex cursor-pointer items-center gap-3 rounded-xl border bg-background p-3",
-          state.signed ? "border-primary" : "border-input",
-        )}
-      >
-        <input
-          type="checkbox"
-          checked={state.signed}
-          onChange={(e) => set({ signed: e.target.checked })}
-          className="size-6 accent-primary"
+      <div className={cn("rounded-xl border bg-background p-3", isSigned(state) ? "border-primary" : "border-input")}>
+        <label htmlFor="haccp-pin" className="flex items-center gap-2 text-sm font-bold">
+          <KeyRound className="size-4 text-primary" /> Assinatura: PIN do responsável que verificou a receção
+        </label>
+        <Input
+          id="haccp-pin"
+          type="password"
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={6}
+          value={state.pin}
+          onChange={(e) => set({ pin: e.target.value.replace(/\D/g, "").slice(0, 6) })}
+          className="mt-2 h-12 max-w-48 text-center text-2xl tracking-[0.5em]"
+          placeholder="••••••"
+          aria-label="PIN do responsável"
         />
-        <span className="text-sm">
-          <strong>Assinatura digital:</strong> eu, {signerName}, confirmo que verifiquei esta receção.
-        </span>
-      </label>
+        <p className="mt-1 text-xs text-muted-foreground">O registo fica assinado em nome do responsável a quem pertence o PIN.</p>
+      </div>
     </fieldset>
   );
 }

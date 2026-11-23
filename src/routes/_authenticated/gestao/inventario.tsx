@@ -12,6 +12,7 @@ import { EmptyState, NativeSelect, PageHeader, TextField, toNum } from "@/compon
 import { Chip, SearchBox, WH_TONE, formatQty } from "@/components/app/exit-ui";
 import { warehousesQuery } from "@/lib/queries";
 import { closeInventoryCount, saveCountLine, startInventoryCount } from "@/lib/inventory.functions";
+import { useStepUp } from "@/components/app/StepUpDialog";
 import { downloadCsv, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -158,8 +159,13 @@ function CountScreen({ countId, onBack }: { countId: string; onBack: () => void 
     onError: (e: Error) => toast.error(e.message || "Erro ao guardar"),
   });
 
+  const { confirmWithCode, stepUpDialog } = useStepUp();
   const close = useMutation({
-    mutationFn: () => closeFn({ data: { countId } }),
+    mutationFn: async () => {
+      const stepUpId = await confirmWithCode("close_inventory");
+      if (!stepUpId) throw new Error("cancelado");
+      return closeFn({ data: { countId, stepUpId } });
+    },
     onSuccess: (r) => {
       toast.success(`Inventário fechado: ${r.counted} produtos contados, ${r.adjusted} acertos de stock.`);
       queryClient.invalidateQueries({ queryKey: ["inventory"] });
@@ -167,7 +173,9 @@ function CountScreen({ countId, onBack }: { countId: string; onBack: () => void 
       queryClient.invalidateQueries({ queryKey: ["movements"] });
       setConfirmClose(false);
     },
-    onError: (e: Error) => toast.error(e.message || "Erro ao fechar"),
+    onError: (e: Error) => {
+      if (e.message !== "cancelado") toast.error(e.message || "Erro ao fechar");
+    },
   });
 
   const list = useMemo(() => {
@@ -200,9 +208,10 @@ function CountScreen({ countId, onBack }: { countId: string; onBack: () => void 
 
   return (
     <div>
+      {stepUpDialog}
       <PageHeader
         title={`Contagem · ${count?.warehouse.name ?? ""}`}
-        description={`${formatDate(count?.started_at ?? "")}${closed ? " · Fechada" : ""} — ${done}/${total} contados, ${diffs} com diferença`}
+        description={`${count ? formatDate(count.started_at) : ""}${closed ? " · Fechada" : ""} — ${done}/${total} contados, ${diffs} com diferença`}
         actions={
           <>
             <Button variant="outline" className="h-11" onClick={onBack}>
@@ -220,6 +229,12 @@ function CountScreen({ countId, onBack }: { countId: string; onBack: () => void 
         }
       />
 
+      {!closed ? (
+        <p className="mb-3 text-sm text-muted-foreground">
+          O teórico é o stock no início da contagem. A diferença já desconta as saídas e entradas registadas desde então, por isso pode
+          continuar a dar saídas enquanto conta.
+        </p>
+      ) : null}
       <div className="mb-3 flex flex-wrap gap-2">
         <Chip active={filter === "all"} onClick={() => setFilter("all")}>
           Todos ({total})

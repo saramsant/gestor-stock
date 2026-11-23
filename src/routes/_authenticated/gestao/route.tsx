@@ -15,6 +15,8 @@ import {
   BarChart3,
   ShoppingBasket,
   ClipboardCheck,
+  ScrollText,
+  FileSpreadsheet,
 } from "lucide-react";
 import { AppShell } from "@/components/app/AppShell";
 import { hasRole } from "@/lib/auth-client";
@@ -41,10 +43,12 @@ const NAV = [
   { to: "/gestao/inventario", label: "Inventário", icon: ClipboardCheck },
   { to: "/gestao/relatorios", label: "Relatórios", icon: BarChart3 },
   { to: "/gestao/contabilidade", label: "Compras", icon: ShoppingBasket },
+  { to: "/gestao/exportacao", label: "Contabilidade", icon: FileSpreadsheet },
   { to: "/gestao/utentes", label: "Utentes", icon: Users },
   { to: "/gestao/fornecedores", label: "Fornecedores", icon: Truck },
   { to: "/gestao/funcionarios", label: "Funcionários", icon: UserCog },
   { to: "/gestao/definicoes", label: "Definições", icon: Settings2 },
+  { to: "/gestao/atividade", label: "Registo de atividade", icon: ScrollText },
 ] as const;
 
 function ManagementLayout() {

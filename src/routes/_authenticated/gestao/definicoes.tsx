@@ -1,14 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect, PageHeader } from "@/components/app/form";
-import { categoriesQuery, warehousesQuery, zonesQuery } from "@/lib/queries";
+import { NativeSelect, PageHeader, TextField, toNum } from "@/components/app/form";
+import { appSettingsQuery, categoriesQuery, warehousesQuery, zonesQuery } from "@/lib/queries";
 import { IDLE_TIMEOUT_MS } from "@/lib/auth-client";
+import { useStepUp } from "@/components/app/StepUpDialog";
 import { cn } from "@/lib/utils";
 import { WH_TONE } from "@/components/app/exit-ui";
 
@@ -16,6 +17,66 @@ export const Route = createFileRoute("/_authenticated/gestao/definicoes")({
   head: () => ({ meta: [{ title: "Definições — Gestão de Stocks" }] }),
   component: SettingsPage,
 });
+
+/** Limites HACCP usados para detetar não conformidades na receção. */
+function HaccpLimitsSection() {
+  const settings = useQuery(appSettingsQuery);
+  const queryClient = useQueryClient();
+  const { confirmWithCode, stepUpDialog } = useStepUp();
+  const [maxTemp, setMaxTemp] = useState("");
+  const [shortDays, setShortDays] = useState("");
+
+  // Preenche os campos uma vez, quando as definições chegam (sem apagar o que já foi escrito).
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (!settings.data || loaded) return;
+    setMaxTemp(String(settings.data.refrigeratedMaxTemp));
+    setShortDays(String(settings.data.shortExpiryDays));
+    setLoaded(true);
+  }, [settings.data, loaded]);
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!maxTemp.trim() || !shortDays.trim()) throw new Error("Preencha os dois limites");
+      const t = toNum(maxTemp, NaN);
+      const d = Math.round(toNum(shortDays, NaN));
+      if (!Number.isFinite(t) || t < -5 || t > 15) throw new Error("A temperatura máxima tem de estar entre -5 e 15 °C");
+      if (!Number.isFinite(d) || d < 0 || d > 365) throw new Error("Os dias de validade curta têm de estar entre 0 e 365");
+      const stepUpId = await confirmWithCode("haccp_settings");
+      if (!stepUpId) throw new Error("cancelado");
+      const { error } = await supabase.rpc("update_haccp_settings", { _max_temp: t, _short_days: d, _step_up: stepUpId });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Limites HACCP guardados");
+      queryClient.invalidateQueries({ queryKey: ["settings"] });
+    },
+    onError: (e: Error) => {
+      if (e.message !== "cancelado") toast.error(e.message);
+    },
+  });
+
+  return (
+    <section className="rounded-2xl border bg-card p-5 shadow-sm">
+      {stepUpDialog}
+      <h3 className="mb-1 text-lg font-bold">Limites HACCP na receção</h3>
+      <p className="mb-4 text-sm text-muted-foreground">Acima destes limites, a receção fica registada com uma não conformidade.</p>
+      <form
+        className="flex flex-wrap items-end gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <TextField label="Temperatura máxima de transporte — refrigerados (°C)" value={maxTemp} onChange={setMaxTemp} inputMode="decimal" />
+        <TextField label="Validade curta: menos de (dias)" value={shortDays} onChange={setShortDays} inputMode="numeric" />
+        <Button type="submit" className="h-11" disabled={save.isPending || !settings.data}>
+          Guardar limites
+        </Button>
+      </form>
+    </section>
+  );
+}
 
 function SettingsPage() {
   const warehouses = useQuery(warehousesQuery);
@@ -73,7 +134,7 @@ function SettingsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Definições" description="Categorias de produtos, zonas do edifício e informações gerais." />
+      <PageHeader title="Definições" description="Categorias de produtos, zonas do edifício, limites HACCP e informações gerais." />
 
       <section className="rounded-2xl border bg-card p-5 shadow-sm">
         <h3 className="mb-3 text-lg font-bold">Categorias</h3>
@@ -151,6 +212,8 @@ function SettingsPage() {
           ))}
         </div>
       </section>
+
+      <HaccpLimitsSection />
 
       <section className="rounded-2xl border bg-card p-5 shadow-sm text-sm text-muted-foreground">
         <h3 className="mb-2 text-lg font-bold text-foreground">Sessão</h3>

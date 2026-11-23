@@ -1,0 +1,170 @@
+-- =====================================================================
+-- Dados e utilitários comuns aos testes da base de dados (pgTAP).
+-- Incluído no início de cada ficheiro de teste com:  \ir ../helpers/fixtures.psql
+-- Tudo corre dentro da transação do teste e é desfeito no fim (ROLLBACK).
+-- =====================================================================
+
+CREATE SCHEMA IF NOT EXISTS tests;
+GRANT USAGE ON SCHEMA tests TO authenticated, anon;
+
+-- Identificadores fixos
+CREATE OR REPLACE FUNCTION tests.uid(_who text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE _who
+    WHEN 'responsavel' THEN 'a0000000-0000-0000-0000-000000000001'::uuid
+    WHEN 'auxiliar'    THEN 'a0000000-0000-0000-0000-000000000002'::uuid
+    WHEN 'cozinha'     THEN 'a0000000-0000-0000-0000-000000000003'::uuid
+    WHEN 'pendente'    THEN 'a0000000-0000-0000-0000-000000000004'::uuid
+    WHEN 'intruso'     THEN 'a0000000-0000-0000-0000-000000000005'::uuid
+    WHEN 'responsavel2' THEN 'a0000000-0000-0000-0000-000000000006'::uuid
+  END
+$$;
+
+CREATE OR REPLACE FUNCTION tests.staff(_who text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE _who
+    WHEN 'responsavel' THEN '00000000-0000-0000-0000-000000000001'::uuid  -- Administrador (seed)
+    WHEN 'auxiliar'    THEN 'b0000000-0000-0000-0000-000000000002'::uuid
+    WHEN 'cozinha'     THEN 'b0000000-0000-0000-0000-000000000003'::uuid
+    WHEN 'pendente'    THEN 'b0000000-0000-0000-0000-000000000004'::uuid
+    WHEN 'responsavel2' THEN 'b0000000-0000-0000-0000-000000000006'::uuid
+  END
+$$;
+
+-- Ids sem RLS (SECURITY DEFINER), para os testes poderem referir dados que o utilizador não vê.
+CREATE OR REPLACE FUNCTION tests.product(_name text) RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER AS $$
+  SELECT id FROM public.products WHERE name = _name
+$$;
+
+CREATE OR REPLACE FUNCTION tests.equipment(_name text) RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER AS $$
+  SELECT id FROM public.equipment WHERE name = _name
+$$;
+
+CREATE OR REPLACE FUNCTION tests.wh(_product text) RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER AS $$
+  SELECT warehouse_id FROM public.products WHERE name = _product
+$$;
+
+/** Executa SQL com o papel atual e ignora erros (o efeito verifica-se a seguir). Devolve o erro ou NULL. */
+CREATE OR REPLACE FUNCTION tests.try(_sql text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  EXECUTE _sql;
+  RETURN NULL;
+EXCEPTION WHEN others THEN
+  RETURN SQLERRM;
+END $$;
+
+/** Conta linhas sem RLS. */
+CREATE OR REPLACE FUNCTION tests.count(_sql text) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER AS $$
+DECLARE n bigint;
+BEGIN
+  EXECUTE 'SELECT count(*) FROM (' || _sql || ') q' INTO n;
+  RETURN n;
+END $$;
+
+CREATE OR REPLACE FUNCTION tests.stock(_name text) RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER AS $$
+  SELECT COALESCE(SUM(quantity), 0) FROM public.stock_movements WHERE product_id = tests.product(_name)
+$$;
+
+/** Passa a correr como o utilizador indicado (role authenticated + JWT), ou como anon. */
+CREATE OR REPLACE FUNCTION tests.as_user(_who text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF _who = 'anon' THEN
+    PERFORM set_config('request.jwt.claims', '{"role":"anon"}', true);
+    EXECUTE 'SET LOCAL ROLE anon';
+  ELSE
+    PERFORM set_config('request.jwt.claims',
+      json_build_object('sub', tests.uid(_who), 'role', 'authenticated')::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+  END IF;
+END $$;
+
+/** Volta a correr como postgres (dono das tabelas; ignora a RLS). */
+CREATE OR REPLACE FUNCTION tests.as_postgres() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  EXECUTE 'RESET ROLE';
+  PERFORM set_config('request.jwt.claims', '', true);
+END $$;
+
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA tests TO authenticated, anon;
+
+-- Produtos e fornecedores de demonstração (as bases reais já não os têm)
+\ir demo-data.psql
+
+-- Utilizadores Auth
+INSERT INTO auth.users (id, email, aud, role)
+SELECT tests.uid(w), w || '@tests.internal', 'authenticated', 'authenticated'
+FROM unnest(ARRAY['responsavel','auxiliar','cozinha','pendente','intruso','responsavel2']) w;
+
+-- Funcionários (PINs de teste; o Administrador da seed passa a responsável ativo)
+UPDATE public.staff
+   SET auth_user_id = tests.uid('responsavel'), must_change_pin = false, phone = '+351910000001',
+       pin_hash = extensions.crypt('111111', extensions.gen_salt('bf'))
+ WHERE id = tests.staff('responsavel');
+
+INSERT INTO public.staff (id, auth_user_id, name, pin_hash, must_change_pin, phone) VALUES
+  (tests.staff('auxiliar'),     tests.uid('auxiliar'),     'Teste Auxiliar',     extensions.crypt('222222', extensions.gen_salt('bf')), false, NULL),
+  (tests.staff('cozinha'),      tests.uid('cozinha'),      'Teste Cozinha',      extensions.crypt('333333', extensions.gen_salt('bf')), false, NULL),
+  (tests.staff('pendente'),     tests.uid('pendente'),     'Teste Pendente',     extensions.crypt('444444', extensions.gen_salt('bf')), true,  NULL),
+  (tests.staff('responsavel2'), tests.uid('responsavel2'), 'Teste Responsável 2', extensions.crypt('666666', extensions.gen_salt('bf')), false, '+351910000006');
+
+INSERT INTO public.user_roles (staff_id, role) VALUES
+  (tests.staff('auxiliar'), 'auxiliar'),
+  (tests.staff('cozinha'), 'cozinha'),
+  (tests.staff('pendente'), 'auxiliar'),
+  (tests.staff('responsavel2'), 'responsavel');
+
+-- Utente
+INSERT INTO public.residents (id, name, room) VALUES ('c0000000-0000-0000-0000-000000000001', 'Utente Teste', '12');
+
+-- Stock inicial (10 unidades de stock em três produtos de armazéns diferentes)
+SELECT set_config('app.stock_write', 'on', true);  -- marca usada a partir da Fase R1
+INSERT INTO public.stock_movements (product_id, warehouse_id, type, quantity, input_quantity, input_unit, staff_id)
+SELECT id, warehouse_id, 'entrada', 10, 10, stock_unit, tests.staff('responsavel')
+FROM public.products WHERE name IN ('Creme Barreira 200 ml', 'Arroz Carolino', 'Lixívia 5 L', 'Iogurte Natural');
+SELECT set_config('app.stock_write', '', true);
+
+-- Fatura em rascunho com uma linha
+INSERT INTO public.invoices (id, file_name, status, created_by_staff_id, invoice_number)
+VALUES ('d0000000-0000-0000-0000-000000000001', 'teste.pdf', 'rascunho', tests.staff('responsavel'), 'FT T/1');
+INSERT INTO public.invoice_items (id, invoice_id, product_id, description, quantity, unit, unit_price)
+VALUES ('d1000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000001',
+        (SELECT id FROM public.products WHERE name = 'Arroz Carolino'), 'ARROZ CAROLINO 5KG', 2, 'saco 5 kg', 5.50);
+
+-- Fraldas (fator de consumo 10: 1 pacote = 10 fraldas) — 5 pacotes
+SELECT set_config('app.stock_write', 'on', true);
+INSERT INTO public.stock_movements (product_id, warehouse_id, type, quantity, input_quantity, input_unit, staff_id)
+SELECT id, warehouse_id, 'entrada', 5, 5, stock_unit, tests.staff('responsavel')
+FROM public.products WHERE name = 'Fralda Adulto Tamanho M';
+SELECT set_config('app.stock_write', '', true);
+
+-- Registos HACCP existentes (para testar quem os consegue ler)
+SELECT set_config('app.stock_write', 'on', true);
+INSERT INTO public.haccp_receptions (id, product_id, staff_id, signed_by_name, packaging_status, conform)
+VALUES ('e0000000-0000-0000-0000-000000000001', tests.product('Arroz Carolino'), tests.staff('responsavel'), 'Administrador', 'boa', false);
+SELECT set_config('app.stock_write', '', true);
+INSERT INTO public.haccp_non_conformities (id, reception_id, source, type, description, product_id, staff_id) VALUES
+  ('e1000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 'rececao', 'embalagem', 'Embalagem danificada (teste)', tests.product('Arroz Carolino'), tests.staff('responsavel'));
+INSERT INTO public.haccp_non_conformities (id, source, type, description, equipment_id, staff_id)
+SELECT 'e1000000-0000-0000-0000-000000000002', 'temperatura', 'temperatura', 'Frigorífico a 9°C (teste)', id, tests.staff('cozinha')
+FROM public.equipment WHERE name = 'Frigorífico cozinha';
+INSERT INTO public.equipment_temperatures (equipment_id, staff_id, temperature, in_range)
+SELECT id, tests.staff('cozinha'), 3, true FROM public.equipment WHERE name = 'Frigorífico cozinha';
+INSERT INTO public.cleaning_logs (task_id, staff_id)
+SELECT id, tests.staff('auxiliar') FROM public.cleaning_tasks WHERE name = 'Lavar o chão';
+
+-- Ficheiro de fatura no Storage
+INSERT INTO storage.objects (bucket_id, name) VALUES ('invoices', 'teste-fatura.pdf');
+
+-- Fatura já confirmada, com uma linha
+SELECT set_config('app.invoice_status_change', 'on', true);
+INSERT INTO public.invoices (id, file_name, status, created_by_staff_id, invoice_number)
+VALUES ('d0000000-0000-0000-0000-000000000002', 'confirmada.pdf', 'confirmada', tests.staff('responsavel'), 'FT T/2');
+INSERT INTO public.invoice_items (id, invoice_id, product_id, description, quantity, unit, status)
+VALUES ('d1000000-0000-0000-0000-000000000002', 'd0000000-0000-0000-0000-000000000002', tests.product('Lixívia 5 L'), 'LIXIVIA', 1, 'garrafão 5 L', 'confirmado');
+SELECT set_config('app.invoice_status_change', '', true);
+
+-- Inventário já fechado, com uma linha
+SELECT set_config('app.inventory_close', 'on', true);
+INSERT INTO public.inventory_counts (id, warehouse_id, staff_id, closed_at)
+SELECT 'f0000000-0000-0000-0000-000000000001', id, tests.staff('responsavel'), now() FROM public.warehouses WHERE code = 'limpeza';
+INSERT INTO public.inventory_count_lines (count_id, product_id, theoretical, counted, difference)
+VALUES ('f0000000-0000-0000-0000-000000000001', tests.product('Lixívia 5 L'), 10, 10, 0);
+SELECT set_config('app.inventory_close', '', true);

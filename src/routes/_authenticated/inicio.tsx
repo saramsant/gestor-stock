@@ -1,5 +1,13 @@
 import { createFileRoute, getRouteApi, Link } from "@tanstack/react-router";
-import { ChefHat, HeartHandshake, SprayCan, Settings2, ChevronRight, Thermometer, ClipboardCheck } from "lucide-react";
+import {
+  ChefHat,
+  HeartHandshake,
+  SprayCan,
+  Settings2,
+  ChevronRight,
+  Thermometer,
+  ClipboardCheck,
+} from "lucide-react";
 import { AppShell } from "@/components/app/AppShell";
 import { hasRole } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
@@ -22,6 +30,15 @@ function HomePage() {
       <p className="mb-5 text-lg">
         Olá, <strong>{me.staff.name}</strong>. O que quer fazer?
       </p>
+      {me.roles.length === 0 ? (
+        <p
+          role="status"
+          className="mb-5 rounded-2xl border border-dashed p-5 text-muted-foreground"
+        >
+          Ainda não tem perfis atribuídos (auxiliar, cozinha ou responsável). Peça ao responsável
+          para os acrescentar na sua ficha.
+        </p>
+      ) : null}
       <div className="grid gap-4 sm:grid-cols-2">
         {canHigiene ? (
           <HomeCard
@@ -59,13 +76,15 @@ function HomePage() {
             tone="bg-wh-alimentar"
           />
         ) : null}
-        <HomeCard
-          to="/limpezas"
-          icon={<ClipboardCheck className="size-8" />}
-          title="Registo de limpeza"
-          desc="Marcar as tarefas de limpeza feitas por zona"
-          tone="bg-wh-limpeza"
-        />
+        {me.roles.length > 0 ? (
+          <HomeCard
+            to="/limpezas"
+            icon={<ClipboardCheck className="size-8" />}
+            title="Registo de limpeza"
+            desc="Marcar as tarefas de limpeza feitas por zona"
+            tone="bg-wh-limpeza"
+          />
+        ) : null}
         {isAdmin ? (
           <HomeCard
             to="/gestao"
@@ -98,7 +117,12 @@ function HomeCard({
       to={to}
       className="group flex items-center gap-4 rounded-3xl border bg-card p-5 shadow-sm transition hover:border-foreground/30 active:scale-[0.99]"
     >
-      <span className={cn("flex size-16 shrink-0 items-center justify-center rounded-2xl text-primary-foreground", tone)}>
+      <span
+        className={cn(
+          "flex size-16 shrink-0 items-center justify-center rounded-2xl text-primary-foreground",
+          tone,
+        )}
+      >
         {icon}
       </span>
       <span className="min-w-0 flex-1">

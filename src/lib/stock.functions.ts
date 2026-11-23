@@ -1,7 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { createReception, haccpSchema, type Finding } from "@/lib/haccp";
+import { haccpForDb, haccpSchema, type Finding } from "@/lib/haccp";
+import { isoDateSchema } from "@/lib/validation";
 
 const exitSchema = z.object({
   items: z
@@ -16,57 +17,31 @@ const exitSchema = z.object({
   residentId: z.string().uuid().nullable().optional(),
   zoneId: z.string().uuid().nullable().optional(),
   note: z.string().trim().max(300).optional(),
+  /** Id gerado no aparelho: reenviar a mesma operação não a duplica. */
+  clientOpId: z.string().uuid().optional(),
 });
 
 export type ExitInput = z.infer<typeof exitSchema>;
 
-/** Register one or more stock exits. Quantities are in the product's consumption unit. */
+type ExitResult = { batchId: string; count: number; duplicate: boolean };
+
+/**
+ * Regista uma ou mais saídas (unidade de consumo), numa só transação
+ * (função `register_exits`). Saídas acima do stock são recusadas.
+ */
 export const registerExits = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: ExitInput) => exitSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { supabase } = context;
-
-    const { data: staff } = await supabase
-      .from("staff")
-      .select("id")
-      .eq("auth_user_id", context.userId)
-      .maybeSingle();
-    if (!staff) throw new Error("Funcionário não encontrado");
-
-    const ids = data.items.map((i) => i.productId);
-    const { data: products, error: prodError } = await supabase
-      .from("products")
-      .select("id, warehouse_id, stock_to_consumption, consumption_unit, active")
-      .in("id", ids);
-    if (prodError) throw prodError;
-    if (!products || products.length !== ids.length) {
-      throw new Error("Produto não encontrado ou sem acesso");
-    }
-
-    const batchId = crypto.randomUUID();
-    const rows = data.items.map((item) => {
-      const p = products.find((x) => x.id === item.productId)!;
-      const factor = Number(p.stock_to_consumption) || 1;
-      return {
-        product_id: p.id,
-        warehouse_id: p.warehouse_id,
-        type: "saida" as const,
-        quantity: -(item.quantity / factor),
-        input_quantity: item.quantity,
-        input_unit: p.consumption_unit,
-        staff_id: staff.id,
-        resident_id: data.residentId ?? null,
-        zone_id: data.zoneId ?? null,
-        batch_id: batchId,
-        note: data.note ?? null,
-      };
+    const { data: res, error } = await context.supabase.rpc("register_exits", {
+      _items: data.items,
+      ...(data.residentId ? { _resident_id: data.residentId } : {}),
+      ...(data.zoneId ? { _zone_id: data.zoneId } : {}),
+      ...(data.note ? { _note: data.note } : {}),
+      ...(data.clientOpId ? { _client_op_id: data.clientOpId } : {}),
     });
-
-    const { error } = await supabase.from("stock_movements").insert(rows);
-    if (error) throw error;
-
-    return { ok: true as const, batchId, count: rows.length };
+    if (error) throw new Error(error.message);
+    return { ok: true as const, ...(res as unknown as ExitResult) };
   });
 
 const entrySchema = z.object({
@@ -77,82 +52,41 @@ const entrySchema = z.object({
   supplierId: z.string().uuid().nullable().optional(),
   note: z.string().trim().max(300).optional(),
   lot: z.string().trim().max(60).nullable().optional(),
-  expiryDate: z.string().nullable().optional(),
+  expiryDate: isoDateSchema.nullable().optional(),
   haccp: haccpSchema.nullable().optional(),
+  /** Id gerado no ecrã: reenviar a mesma entrada (duplo clique, falha de rede) não a duplica. */
+  clientOpId: z.string().uuid().optional(),
 });
 
 export type EntryInput = z.input<typeof entrySchema>;
 
-/** Manual stock entry (responsável only, enforced by RLS). */
+/** Entrada manual (responsável), com receção HACCP, numa só transação (`register_entry`). */
 export const registerEntry = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: EntryInput) => entrySchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { supabase } = context;
-
-    const { data: staff } = await supabase
-      .from("staff")
-      .select("id")
-      .eq("auth_user_id", context.userId)
-      .maybeSingle();
-    if (!staff) throw new Error("Funcionário não encontrado");
-
-    const { data: p, error: prodError } = await supabase
-      .from("products")
-      .select("id, warehouse_id, purchase_to_stock, purchase_unit, stock_unit, refrigerated, requires_lot, requires_expiry")
-      .eq("id", data.productId)
-      .single();
-    if (prodError || !p) throw new Error("Produto não encontrado");
-
-    if (p.requires_lot && !data.lot?.trim()) throw new Error("Este produto exige lote");
-    if (p.requires_expiry && !data.expiryDate) throw new Error("Este produto exige data de validade");
-    if (p.refrigerated && data.haccp?.transportTemperature == null && !data.haccp?.temperatureUnknown)
-      throw new Error("Produto refrigerado exige temperatura de transporte (ou marque «sem informação»)");
-
-    const factor = data.unit === "purchase" ? Number(p.purchase_to_stock) || 1 : 1;
-    const quantityStock = data.quantity * factor;
-
-    const { data: movement, error } = await supabase
-      .from("stock_movements")
-      .insert({
-        product_id: p.id,
-        warehouse_id: p.warehouse_id,
-        type: "entrada",
-        quantity: quantityStock,
-        input_quantity: data.quantity,
-        input_unit: data.unit === "purchase" ? p.purchase_unit : p.stock_unit,
-        staff_id: staff.id,
-        supplier_id: data.supplierId ?? null,
-        unit_price: data.unitPrice ?? null,
-        note: data.note ?? null,
-        lot: data.lot?.trim() || null,
-        expiry_date: data.expiryDate || null,
-      })
-      .select("id")
-      .single();
-    if (error) throw error;
-
-    if (data.unitPrice != null && data.unit === "purchase") {
-      const pricePerStockUnit = data.unitPrice / factor;
-      await supabase.from("products").update({ last_price: pricePerStockUnit }).eq("id", p.id);
-    }
-
-    let findings: Finding[] = [];
-    if (data.haccp) {
-      const r = await createReception(supabase, {
-        movementId: movement.id,
-        productId: p.id,
-        supplierId: data.supplierId ?? null,
-        staffId: staff.id,
-        refrigerated: p.refrigerated,
-        lot: data.lot ?? null,
-        expiryDate: data.expiryDate ?? null,
-        haccp: data.haccp,
-      });
-      findings = r.findings;
-    }
-
-    return { ok: true as const, quantityStock, findings };
+    if (!data.haccp) throw new Error("Falta a verificação HACCP da receção");
+    const haccp = await haccpForDb(context.supabase, data.haccp);
+    const { data: res, error } = await context.supabase.rpc("register_entry", {
+      _product_id: data.productId,
+      _quantity: data.quantity,
+      _unit: data.unit,
+      ...(data.unitPrice != null ? { _unit_price: data.unitPrice } : {}),
+      ...(data.supplierId ? { _supplier_id: data.supplierId } : {}),
+      ...(data.note ? { _note: data.note } : {}),
+      ...(data.lot?.trim() ? { _lot: data.lot.trim() } : {}),
+      ...(data.expiryDate ? { _expiry: data.expiryDate } : {}),
+      _haccp: haccp,
+      ...(data.clientOpId ? { _client_op_id: data.clientOpId } : {}),
+    });
+    if (error) throw new Error(error.message);
+    const r = res as unknown as { quantityStock: number; findings: Finding[]; duplicate?: boolean };
+    return {
+      ok: true as const,
+      quantityStock: Number(r.quantityStock),
+      findings: r.findings,
+      duplicate: !!r.duplicate,
+    };
   });
 
 const importSchema = z.object({
@@ -168,20 +102,36 @@ const importSchema = z.object({
     .max(500),
 });
 
+/** Chave para comparar utentes: nome e quarto, sem maiúsculas, acentos nem espaços a mais. */
+const residentKey = (name: string, room: string | null | undefined) =>
+  [name, room ?? ""]
+    .map((v) =>
+      v
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .trim(),
+    )
+    .join("|");
+
+/** Importa utentes. Ignora os que já existem (mesmo nome e quarto) e as linhas repetidas no ficheiro (M20). */
 export const importResidents = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: z.infer<typeof importSchema>) => importSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { error, data: inserted } = await context.supabase
-      .from("residents")
-      .insert(
-        data.rows.map((r) => ({
-          name: r.name,
-          room: r.room || null,
-          wing: r.wing || null,
-        })),
-      )
-      .select("id");
+    const { data: existing, error: readError } = await context.supabase.from("residents").select("name, room");
+    if (readError) throw readError;
+    const seen = new Set((existing ?? []).map((r) => residentKey(r.name, r.room)));
+    const rows: { name: string; room: string | null; wing: string | null }[] = [];
+    for (const r of data.rows) {
+      const key = residentKey(r.name, r.room);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push({ name: r.name, room: r.room || null, wing: r.wing || null });
+    }
+    if (rows.length === 0) return { ok: true as const, count: 0, skipped: data.rows.length };
+    const { error, data: inserted } = await context.supabase.from("residents").insert(rows).select("id");
     if (error) throw error;
-    return { ok: true as const, count: inserted?.length ?? 0 };
+    return { ok: true as const, count: inserted?.length ?? 0, skipped: data.rows.length - rows.length };
   });

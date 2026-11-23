@@ -9,14 +9,28 @@ import { EmptyState, NativeSelect, PageHeader, TextField } from "@/components/ap
 import { formatQty } from "@/components/app/exit-ui";
 import { downloadCsv, formatDate, formatMoney } from "@/lib/format";
 import { productsQuery, suppliersQuery, warehousesQuery } from "@/lib/queries";
-import { getInvoiceDownloadUrl, getPurchaseHistory, type PurchaseLine } from "@/lib/purchases.functions";
+import {
+  getInvoiceDownloadUrl,
+  getPurchaseHistory,
+  type PurchaseLine,
+} from "@/lib/purchases.functions";
 
 export const Route = createFileRoute("/_authenticated/gestao/contabilidade")({
   head: () => ({ meta: [{ title: "Histórico de compras — Gestão de Stocks" }] }),
   component: PurchasesPage,
 });
 
-const CSV_HEADERS = ["Data", "Documento", "Fornecedor", "Produto", "Armazém", "Quantidade", "Unidade", "Preço unitário (€)", "Total (€)"];
+const CSV_HEADERS = [
+  "Data",
+  "Documento",
+  "Fornecedor",
+  "Produto",
+  "Armazém",
+  "Quantidade",
+  "Unidade",
+  "Preço unitário (€)",
+  "Total (€)",
+];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -42,14 +56,23 @@ function summarize(lines: PurchaseLine[]): ProductSummary[] {
   return [...byProduct.entries()]
     .map(([productId, ls]) => {
       const priced = ls.filter((l) => l.unitPrice != null);
-      const avg = priced.length ? round2(priced.reduce((s, l) => s + (l.unitPrice ?? 0), 0) / priced.length) : null;
+      // B22: média ponderada pela quantidade comprada.
+      const pricedQty = priced.reduce((s, l) => s + l.quantity, 0);
+      const avg = priced.length
+        ? round2(
+            pricedQty > 0
+              ? priced.reduce((s, l) => s + (l.unitPrice ?? 0) * l.quantity, 0) / pricedQty
+              : priced.reduce((s, l) => s + (l.unitPrice ?? 0), 0) / priced.length,
+          )
+        : null;
       // Melhor fornecedor: menor preço médio por unidade
       const bySupplier = new Map<string, { name: string; sum: number; n: number }>();
       for (const l of priced) {
         const key = l.supplierId ?? l.supplier ?? "?";
         const cur = bySupplier.get(key) ?? { name: l.supplier || "Sem fornecedor", sum: 0, n: 0 };
-        cur.sum += l.unitPrice ?? 0;
-        cur.n += 1;
+        // Ponderado pela quantidade (B22).
+        cur.sum += (l.unitPrice ?? 0) * l.quantity;
+        cur.n += l.quantity;
         bySupplier.set(key, cur);
       }
       let bestSupplier: string | null = null;
@@ -110,7 +133,7 @@ function PurchasesPage() {
       const url = await fetchPdf({ data: { invoiceId } });
       window.open(url, "_blank");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao abrir o PDF");
+      toast.error(e instanceof Error ? e.message : "Erro ao abrir a fatura");
     }
   };
 
@@ -135,7 +158,7 @@ function PurchasesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Histórico de compras"
-        description="Consulte preços por artigo, compare fornecedores e veja as quantidades compradas. Abra o PDF de cada fatura para enviar à contabilidade."
+        description="Consulte preços por artigo, compare fornecedores e veja as quantidades compradas. Abra a fotografia de cada fatura para enviar à contabilidade."
       />
 
       <section className="space-y-4 rounded-2xl border bg-card p-4 shadow-sm">
@@ -161,13 +184,20 @@ function PurchasesPage() {
             placeholder="Todos"
             options={(warehouses.data ?? []).map((w) => ({ value: w.id, label: w.name }))}
           />
-          <TextField label="De" type="date" value={f.from} onChange={(v) => setF({ ...f, from: v })} />
+          <TextField
+            label="De"
+            type="date"
+            value={f.from}
+            onChange={(v) => setF({ ...f, from: v })}
+          />
           <TextField label="Até" type="date" value={f.to} onChange={(v) => setF({ ...f, to: v })} />
         </div>
 
         {history.isLoading ? <p className="text-muted-foreground">A carregar…</p> : null}
 
-        {!history.isLoading && lines.length === 0 ? <EmptyState>Sem compras registadas com estes filtros.</EmptyState> : null}
+        {!history.isLoading && lines.length === 0 ? (
+          <EmptyState>Sem compras registadas com estes filtros.</EmptyState>
+        ) : null}
 
         {lines.length > 0 ? (
           <>
@@ -202,9 +232,15 @@ function PurchasesPage() {
                         <td className="px-3 py-2 text-right whitespace-nowrap">
                           {formatQty(s.totalQty)} {s.unit}
                         </td>
-                        <td className="px-3 py-2 text-right">{s.lastPrice != null ? formatMoney(s.lastPrice) : "—"}</td>
-                        <td className="px-3 py-2 text-right">{s.minPrice != null ? formatMoney(s.minPrice) : "—"}</td>
-                        <td className="px-3 py-2 text-right">{s.avgPrice != null ? formatMoney(s.avgPrice) : "—"}</td>
+                        <td className="px-3 py-2 text-right">
+                          {s.lastPrice != null ? formatMoney(s.lastPrice) : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          {s.minPrice != null ? formatMoney(s.minPrice) : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          {s.avgPrice != null ? formatMoney(s.avgPrice) : "—"}
+                        </td>
                         <td className="px-3 py-2">{s.bestSupplier ?? "—"}</td>
                       </tr>
                     ))}
@@ -237,7 +273,12 @@ function PurchasesPage() {
                         <td className="px-3 py-2 whitespace-nowrap">{formatDate(l.date)}</td>
                         <td className="px-3 py-2">
                           {l.invoiceId ? (
-                            <Button variant="outline" size="sm" className="h-9 gap-1" onClick={() => openPdf(l.invoiceId!)}>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-9 gap-1"
+                              onClick={() => openPdf(l.invoiceId!)}
+                            >
                               <FileText className="size-4" /> {l.invoiceNumber || "Fatura"}
                             </Button>
                           ) : (
@@ -249,8 +290,12 @@ function PurchasesPage() {
                         <td className="px-3 py-2 text-right whitespace-nowrap">
                           {formatQty(l.quantity)} {l.unit}
                         </td>
-                        <td className="px-3 py-2 text-right">{l.unitPrice != null ? formatMoney(l.unitPrice) : "—"}</td>
-                        <td className="px-3 py-2 text-right font-semibold">{l.total != null ? formatMoney(l.total) : "—"}</td>
+                        <td className="px-3 py-2 text-right">
+                          {l.unitPrice != null ? formatMoney(l.unitPrice) : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold">
+                          {l.total != null ? formatMoney(l.total) : "—"}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

@@ -1,5 +1,4 @@
 import { createFileRoute, getRouteApi, redirect } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { ShoppingBasket, Trash2 } from "lucide-react";
@@ -12,11 +11,12 @@ import {
   StepHeader,
   StockWarning,
   SuccessScreen,
+  exceedsStock,
   formatQty,
 } from "@/components/app/exit-ui";
 import { hasRole } from "@/lib/auth-client";
 import { productsQuery, type ProductWithStock } from "@/lib/queries";
-import { registerExits } from "@/lib/stock.functions";
+import { submitOrQueue } from "@/lib/offline";
 
 export const Route = createFileRoute("/_authenticated/cozinha")({
   head: () => ({ meta: [{ title: "Saída da cozinha — Gestão de Stocks" }] }),
@@ -42,7 +42,6 @@ function KitchenExitPage() {
   const [doneCount, setDoneCount] = useState(0);
 
   const products = useQuery(productsQuery({ warehouseCode: "alimentar" }));
-  const submit = useServerFn(registerExits);
   const queryClient = useQueryClient();
 
   const selectedIds = new Set(cart.map((c) => c.product.id));
@@ -54,7 +53,7 @@ function KitchenExitPage() {
   };
 
   const saveItem = () => {
-    if (!editing) return;
+    if (!editing || exceedsStock(editing, qty)) return;
     setCart((c) => {
       const rest = c.filter((x) => x.product.id !== editing.id);
       return qty > 0 ? [...rest, { product: editing, qty }] : rest;
@@ -72,16 +71,22 @@ function KitchenExitPage() {
     if (cart.length === 0) return;
     setBusy(true);
     try {
-      const res = await submit({
-        data: { items: cart.map((c) => ({ productId: c.product.id, quantity: c.qty })) },
+      const { queued } = await submitOrQueue({
+        staffId: me.staff.id,
+        kind: "exit",
+        label: `Saída cozinha: ${cart.length} produto(s)`,
+        payload: { items: cart.map((c) => ({ productId: c.product.id, quantity: c.qty })) },
       });
-      setDoneCount(res.count);
-      await queryClient.invalidateQueries({ queryKey: ["products"] });
-      await queryClient.invalidateQueries({ queryKey: ["movements"] });
+      setDoneCount(cart.length);
+      if (queued) toast.info("Sem rede — a saída ficou guardada e será enviada automaticamente.");
+      else {
+        await queryClient.invalidateQueries({ queryKey: ["products"] });
+        await queryClient.invalidateQueries({ queryKey: ["movements"] });
+      }
       setView("done");
     } catch (e) {
       console.error(e);
-      toast.error("Não foi possível registar a saída. Tente novamente.");
+      toast.error(e instanceof Error && e.message ? e.message : "Não foi possível registar a saída. Tente novamente.");
     } finally {
       setBusy(false);
     }
@@ -125,7 +130,7 @@ function KitchenExitPage() {
             <Button variant="outline" className="h-14 rounded-2xl text-lg" onClick={() => setEditing(null)}>
               Cancelar
             </Button>
-            <Button className="h-14 rounded-2xl text-lg" onClick={saveItem}>
+            <Button className="h-14 rounded-2xl text-lg" onClick={saveItem} disabled={exceedsStock(editing, qty)}>
               {qty > 0 ? "Adicionar" : "Remover"}
             </Button>
           </div>

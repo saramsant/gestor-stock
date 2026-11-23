@@ -1,5 +1,4 @@
 import { createFileRoute, getRouteApi, redirect } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
@@ -13,11 +12,12 @@ import {
   StockWarning,
   SuccessScreen,
   SummaryRow,
+  exceedsStock,
   formatQty,
 } from "@/components/app/exit-ui";
 import { hasRole } from "@/lib/auth-client";
 import { productsQuery, zonesQuery, type ProductWithStock, type Zone } from "@/lib/queries";
-import { registerExits } from "@/lib/stock.functions";
+import { submitOrQueue } from "@/lib/offline";
 
 export const Route = createFileRoute("/_authenticated/limpeza")({
   head: () => ({ meta: [{ title: "Saída de limpeza — Gestão de Stocks" }] }),
@@ -43,7 +43,6 @@ function CleaningExitPage() {
 
   const products = useQuery(productsQuery({ warehouseCode: "limpeza" }));
   const zones = useQuery(zonesQuery());
-  const submit = useServerFn(registerExits);
   const queryClient = useQueryClient();
 
   const reset = useCallback(() => {
@@ -57,13 +56,21 @@ function CleaningExitPage() {
     if (!product || qty <= 0) return;
     setBusy(true);
     try {
-      await submit({ data: { items: [{ productId: product.id, quantity: qty }], zoneId: zone?.id ?? null } });
-      await queryClient.invalidateQueries({ queryKey: ["products"] });
-      await queryClient.invalidateQueries({ queryKey: ["movements"] });
+      const { queued } = await submitOrQueue({
+        staffId: me.staff.id,
+        kind: "exit",
+        label: `Saída limpeza: ${product.name} × ${qty}${zone ? ` → ${zone.name}` : ""}`,
+        payload: { items: [{ productId: product.id, quantity: qty }], zoneId: zone?.id ?? null },
+      });
+      if (queued) toast.info("Sem rede — a saída ficou guardada e será enviada automaticamente.");
+      else {
+        await queryClient.invalidateQueries({ queryKey: ["products"] });
+        await queryClient.invalidateQueries({ queryKey: ["movements"] });
+      }
       setStep("done");
     } catch (e) {
       console.error(e);
-      toast.error("Não foi possível registar a saída. Tente novamente.");
+      toast.error(e instanceof Error && e.message ? e.message : "Não foi possível registar a saída. Tente novamente.");
     } finally {
       setBusy(false);
     }
@@ -103,7 +110,7 @@ function CleaningExitPage() {
             <Button variant="outline" className="h-14 rounded-2xl text-lg" onClick={() => setStep("product")}>
               Voltar
             </Button>
-            <Button className="h-14 rounded-2xl text-lg" disabled={qty <= 0} onClick={() => setStep("zone")}>
+            <Button className="h-14 rounded-2xl text-lg" disabled={qty <= 0 || exceedsStock(product, qty)} onClick={() => setStep("zone")}>
               Seguinte
             </Button>
           </div>

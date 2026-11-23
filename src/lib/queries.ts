@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getMe } from "./auth.functions";
+import { lisbonDayEndExclusiveIso, lisbonDayStartIso } from "./dates";
 import type { Database } from "@/integrations/supabase/types";
 
 export type Warehouse = Database["public"]["Tables"]["warehouses"]["Row"];
@@ -47,7 +48,10 @@ export const categoriesQuery = queryOptions({
   },
 });
 
-export const productsQuery = (opts?: { warehouseCode?: WarehouseCode; includeInactive?: boolean }) =>
+export const productsQuery = (opts?: {
+  warehouseCode?: WarehouseCode;
+  includeInactive?: boolean;
+}) =>
   queryOptions({
     queryKey: ["products", opts?.warehouseCode ?? "all", opts?.includeInactive ?? false],
     queryFn: async (): Promise<ProductWithStock[]> => {
@@ -106,7 +110,16 @@ export const suppliersQuery = queryOptions({
   },
 });
 
-export type StaffWithRoles = Pick<Staff, "id" | "name" | "active" | "must_change_pin" | "created_at"> & {
+export type StaffWithRoles = Pick<
+  Staff,
+  | "id"
+  | "name"
+  | "active"
+  | "must_change_pin"
+  | "created_at"
+  | "phone"
+  | "pin_provisional_expires_at"
+> & {
   roles: Database["public"]["Enums"]["app_role"][];
 };
 
@@ -115,7 +128,9 @@ export const staffQuery = queryOptions({
   queryFn: async (): Promise<StaffWithRoles[]> => {
     const { data, error } = await supabase
       .from("staff")
-      .select("id, name, active, must_change_pin, created_at, user_roles(role)")
+      .select(
+        "id, name, active, must_change_pin, created_at, phone, pin_provisional_expires_at, user_roles(role)",
+      )
       .order("name");
     if (error) throw error;
     return (data ?? []).map((s: any) => ({
@@ -124,12 +139,16 @@ export const staffQuery = queryOptions({
       active: s.active,
       must_change_pin: s.must_change_pin,
       created_at: s.created_at,
+      phone: s.phone ?? null,
+      pin_provisional_expires_at: s.pin_provisional_expires_at ?? null,
       roles: (s.user_roles ?? []).map((r: any) => r.role),
     }));
   },
 });
 
 export type MovementRow = Movement & {
+  /** Campo calculado (SQL `reversed`): este movimento foi estornado (ex.: fatura anulada). */
+  reversed: boolean;
   product: { name: string; stock_unit: string } | null;
   staff: { name: string } | null;
   resident: { name: string; room: string | null } | null;
@@ -144,7 +163,9 @@ export type MovementFilters = {
   staffId?: string;
   residentId?: string;
   type?: Database["public"]["Enums"]["movement_type"];
+  /** Início do período (ISO, inclusive). */
   from?: string;
+  /** Fim do período (ISO, exclusivo: início do dia seguinte). */
   to?: string;
   limit?: number;
 };
@@ -156,7 +177,7 @@ export const movementsQuery = (filters: MovementFilters) =>
       let q = supabase
         .from("stock_movements")
         .select(
-          "*, product:products(name, stock_unit), staff:staff(name), resident:residents(name, room), zone:zones(name), warehouse:warehouses(code, name), supplier:suppliers(name)",
+          "*, reversed, product:products(name, stock_unit), staff:staff(name), resident:residents(name, room), zone:zones(name), warehouse:warehouses(code, name), supplier:suppliers(name)",
         )
         .order("created_at", { ascending: false })
         .limit(filters.limit ?? 300);
@@ -166,7 +187,7 @@ export const movementsQuery = (filters: MovementFilters) =>
       if (filters.residentId) q = q.eq("resident_id", filters.residentId);
       if (filters.type) q = q.eq("type", filters.type);
       if (filters.from) q = q.gte("created_at", filters.from);
-      if (filters.to) q = q.lte("created_at", filters.to);
+      if (filters.to) q = q.lt("created_at", filters.to);
       const { data, error } = await q;
       if (error) throw error;
       return (data ?? []) as unknown as MovementRow[];
@@ -199,9 +220,7 @@ export const invoicesQuery = queryOptions({
   queryFn: async (): Promise<InvoiceWithSupplier[]> => {
     const { data, error } = await supabase
       .from("invoices")
-      .select(
-        "*, supplier:suppliers(name), created_by:staff(name), invoice_items(count)",
-      )
+      .select("*, supplier:suppliers(name), created_by:staff(name), invoice_items(count)")
       .order("created_at", { ascending: false });
     if (error) throw error;
     return (data ?? []).map((inv: any) => ({
@@ -214,7 +233,12 @@ export const invoicesQuery = queryOptions({
 });
 
 export type InvoiceItemWithProduct = InvoiceItem & {
-  product: { name: string; purchase_unit: string; stock_unit: string; purchase_to_stock: number } | null;
+  product: {
+    name: string;
+    purchase_unit: string;
+    stock_unit: string;
+    purchase_to_stock: number;
+  } | null;
 };
 
 export const invoiceDetailQuery = (id: string) =>
@@ -236,7 +260,10 @@ export const invoiceDetailQuery = (id: string) =>
       if (itemsError) throw itemsError;
 
       return {
-        invoice: invoice as Invoice & { supplier: Supplier | null; created_by: { name: string } | null },
+        invoice: invoice as Invoice & {
+          supplier: Supplier | null;
+          created_by: { name: string } | null;
+        },
         items: (items ?? []) as unknown as InvoiceItemWithProduct[],
       };
     },
@@ -260,7 +287,7 @@ export const receptionsQuery = (limit = 200) =>
       const { data, error } = await supabase
         .from("haccp_receptions")
         .select(
-          "*, product:products(name, refrigerated), supplier:suppliers(name), staff:staff(name), movement:stock_movements(input_quantity, input_unit), non_conformities:haccp_non_conformities(id, type, description, resolved_at)",
+          "*, product:products(name, refrigerated), supplier:suppliers(name), staff:staff!haccp_receptions_staff_id_fkey(name), movement:stock_movements(input_quantity, input_unit), non_conformities:haccp_non_conformities(id, type, description, resolved_at)",
         )
         .order("created_at", { ascending: false })
         .limit(limit);
@@ -271,10 +298,48 @@ export const receptionsQuery = (limit = 200) =>
 
 export type NonConformityRow = NonConformity & {
   product: { name: string } | null;
+  equipment: { name: string } | null;
   staff: { name: string } | null;
   resolved_by: { name: string } | null;
   reception: { lot: string | null; supplier: { name: string } | null } | null;
 };
+
+const NC_SELECT =
+  "*, product:products(name), equipment:equipment(name), staff:staff!haccp_non_conformities_staff_id_fkey(name), resolved_by:staff!haccp_non_conformities_resolved_by_staff_id_fkey(name), reception:haccp_receptions(lot, supplier:suppliers(name))";
+
+/** Não conformidades de um período (para exportar). `to` inclusive. */
+export async function fetchNonConformities(opts: {
+  from: string;
+  to: string;
+  status: "todas" | "abertas" | "resolvidas";
+}): Promise<NonConformityRow[]> {
+  let q = supabase
+    .from("haccp_non_conformities")
+    .select(NC_SELECT)
+    .gte("created_at", lisbonDayStartIso(opts.from))
+    .lt("created_at", lisbonDayEndExclusiveIso(opts.to))
+    .order("created_at", { ascending: true })
+    .limit(5000);
+  if (opts.status === "abertas") q = q.is("resolved_at", null);
+  if (opts.status === "resolvidas") q = q.not("resolved_at", "is", null);
+  const { data, error } = await q;
+  if (error) throw error;
+  return (data ?? []) as unknown as NonConformityRow[];
+}
+
+/** Definições gerais (limites HACCP). */
+export const appSettingsQuery = queryOptions({
+  queryKey: ["settings"],
+  queryFn: async () => {
+    const { data, error } = await supabase.from("app_settings").select("*").maybeSingle();
+    if (error) throw error;
+    return {
+      refrigeratedMaxTemp: Number(data?.refrigerated_max_temp ?? 5),
+      shortExpiryDays: Number(data?.short_expiry_days ?? 30),
+    };
+  },
+  staleTime: 60_000,
+});
 
 export const nonConformitiesQuery = (onlyOpen: boolean) =>
   queryOptions({
@@ -282,9 +347,7 @@ export const nonConformitiesQuery = (onlyOpen: boolean) =>
     queryFn: async (): Promise<NonConformityRow[]> => {
       let q = supabase
         .from("haccp_non_conformities")
-        .select(
-          "*, product:products(name), staff:staff!haccp_non_conformities_staff_id_fkey(name), resolved_by:staff!haccp_non_conformities_resolved_by_staff_id_fkey(name), reception:haccp_receptions(lot, supplier:suppliers(name))",
-        )
+        .select(NC_SELECT)
         .order("created_at", { ascending: false })
         .limit(300);
       if (onlyOpen) q = q.is("resolved_at", null);
