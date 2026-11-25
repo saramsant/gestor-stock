@@ -1,14 +1,11 @@
-// Simulador local da API da Anthropic (POST /v1/messages) e da Cloud API do WhatsApp
-// (POST /wa/<phone_number_id>/messages). Só para testes. Porta 5398.
-//   POST /control  {"reply": {...}, "mode": "ok"|"error500", "clearLog": true, "clearWa": true}
+// Simulador local da API da Anthropic (POST /v1/messages). Só para testes. Porta 5398.
+//   POST /control  {"reply": {...}, "mode": "ok"|"error500", "clearLog": true}
 //   GET  /log      pedidos recebidos pelo «Claude»
-//   GET  /wa-log   mensagens «enviadas» pelo WhatsApp (com o código)
 import http from "node:http";
 
 let mode = "ok";
 let reply = {};
 const log = [];
-const waLog = [];
 const ITEM_KEYS = [
   "barcode",
   "description",
@@ -45,24 +42,9 @@ http
       if (j.mode) mode = j.mode;
       if (j.reply) reply = j.reply;
       if (j.clearLog) log.length = 0;
-      if (j.clearWa) waLog.length = 0;
       return res.end('"ok"');
     }
     if (req.url === "/log") return res.end(JSON.stringify(log));
-    if (req.url === "/wa-log") return res.end(JSON.stringify(waLog));
-    if (req.url.startsWith("/wa/")) {
-      const j = JSON.parse(body);
-      const comps = j.template?.components ?? [];
-      waLog.push({
-        path: req.url,
-        to: j.to,
-        template: j.template?.name,
-        code: comps.find((c) => c.type === "body")?.parameters?.[0]?.text,
-      });
-      return res.end(
-        JSON.stringify({ messaging_product: "whatsapp", messages: [{ id: "wamid.mock" }] }),
-      );
-    }
     if (req.url.startsWith("/v1/messages")) {
       const j = JSON.parse(body);
       log.push({ model: j.model, format: j.output_config?.format?.type ?? null });

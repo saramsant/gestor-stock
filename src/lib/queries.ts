@@ -117,7 +117,7 @@ export type StaffWithRoles = Pick<
   | "active"
   | "must_change_pin"
   | "created_at"
-  | "phone"
+  | "employee_number"
   | "pin_provisional_expires_at"
 > & {
   roles: Database["public"]["Enums"]["app_role"][];
@@ -129,17 +129,17 @@ export const staffQuery = queryOptions({
     const { data, error } = await supabase
       .from("staff")
       .select(
-        "id, name, active, must_change_pin, created_at, phone, pin_provisional_expires_at, user_roles(role)",
+        "id, employee_number, name, active, must_change_pin, created_at, pin_provisional_expires_at, user_roles(role)",
       )
-      .order("name");
+      .order("employee_number");
     if (error) throw error;
     return (data ?? []).map((s: any) => ({
       id: s.id,
+      employee_number: s.employee_number,
       name: s.name,
       active: s.active,
       must_change_pin: s.must_change_pin,
       created_at: s.created_at,
-      phone: s.phone ?? null,
       pin_provisional_expires_at: s.pin_provisional_expires_at ?? null,
       roles: (s.user_roles ?? []).map((r: any) => r.role),
     }));

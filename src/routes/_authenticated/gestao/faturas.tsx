@@ -544,7 +544,7 @@ function InvoiceDetail({
       )
     )
       return;
-    // Anular uma fatura confirmada estorna stock: exige o código enviado por WhatsApp.
+    // Anular uma fatura confirmada estorna stock: exige o código da app autenticadora.
     const stepUpId = wasConfirmed ? await confirmWithCode("cancel_invoice") : null;
     if (wasConfirmed && !stepUpId) return;
     setCancelling(true);

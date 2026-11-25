@@ -6,7 +6,7 @@ import { BASE, FIXTURES, browser, check, finish, login, mock, newPage, sql } fro
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Lisbon" }).format(new Date());
 
 await mock({
-  clearWa: true, clearLog: true,
+  clearLog: true,
   reply: { supplier_name: "Makro Portugal", supplier_nif: "500000000", invoice_number: "FT CONT/1", invoice_date: "2026-10-15", total_amount: 9.84,
     items: [{ description: "LIXÍVIA 5 L GARRAFÃO", quantity: 1, unit: "fardo", unit_price: 8, total_price: 8 }] },
 });

@@ -340,7 +340,7 @@ export const confirmInvoice = createServerFn({ method: "POST" })
 const cancelSchema = z.object({
   invoiceId: z.string().uuid(),
   reason: z.string().trim().max(300).nullable().optional(),
-  /** Confirmação por código (WhatsApp) — obrigatória para faturas confirmadas. */
+  /** Confirmação com o código da app autenticadora — obrigatória para faturas confirmadas. */
   stepUpId: z.string().uuid().nullable().optional(),
   /** O responsável viu o aviso e aceita que o stock fique negativo. */
   acceptNegative: z.boolean().optional(),

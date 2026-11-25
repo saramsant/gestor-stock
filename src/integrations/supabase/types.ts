@@ -1033,43 +1033,85 @@ export type Database = {
           active: boolean;
           auth_user_id: string | null;
           created_at: string;
+          employee_number: number;
           id: string;
           must_change_pin: boolean;
           name: string;
           phone: string | null;
           pin_hash: string;
           pin_provisional_expires_at: string | null;
+          provisional_code_enc: string | null;
         };
         ComputedFields: never;
         Insert: {
           active?: boolean;
           auth_user_id?: string | null;
           created_at?: string;
+          employee_number?: number;
           id?: string;
           must_change_pin?: boolean;
           name: string;
           phone?: string | null;
           pin_hash: string;
           pin_provisional_expires_at?: string | null;
+          provisional_code_enc?: string | null;
         };
         Update: {
           active?: boolean;
           auth_user_id?: string | null;
           created_at?: string;
+          employee_number?: number;
           id?: string;
           must_change_pin?: boolean;
           name?: string;
           phone?: string | null;
           pin_hash?: string;
           pin_provisional_expires_at?: string | null;
+          provisional_code_enc?: string | null;
         };
         Relationships: [];
+      };
+      staff_totp: {
+        Row: {
+          confirmed_at: string | null;
+          created_at: string;
+          failed_attempts: number;
+          last_step: number;
+          secret: string;
+          staff_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          confirmed_at?: string | null;
+          created_at?: string;
+          failed_attempts?: number;
+          last_step?: number;
+          secret: string;
+          staff_id: string;
+        };
+        Update: {
+          confirmed_at?: string | null;
+          created_at?: string;
+          failed_attempts?: number;
+          last_step?: number;
+          secret?: string;
+          staff_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "staff_totp_staff_id_fkey";
+            columns: ["staff_id"];
+            isOneToOne: true;
+            referencedRelation: "staff";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       step_up_challenges: {
         Row: {
           action: string;
           attempts: number;
-          code_hash: string;
+          code_hash: string | null;
           created_at: string;
           expires_at: string;
           id: string;
@@ -1082,7 +1124,7 @@ export type Database = {
         Insert: {
           action: string;
           attempts?: number;
-          code_hash: string;
+          code_hash?: string | null;
           created_at?: string;
           expires_at: string;
           id?: string;
@@ -1094,7 +1136,7 @@ export type Database = {
         Update: {
           action?: string;
           attempts?: number;
-          code_hash?: string;
+          code_hash?: string | null;
           created_at?: string;
           expires_at?: string;
           id?: string;
@@ -1449,6 +1491,7 @@ export type Database = {
           staff_name: string;
         }[];
       };
+      admin_reset_totp: { Args: { _staff_id: string; _step_up: string }; Returns: undefined };
       admin_update_staff: {
         Args: {
           _active?: boolean;
@@ -1658,6 +1701,13 @@ export type Database = {
       safe_date: { Args: { _s: string }; Returns: string };
       save_count_line: { Args: { _counted: number; _line_id: string }; Returns: Json };
       set_own_phone: { Args: { _challenge_id: string; _staff_id: string }; Returns: string };
+      staff_totp_status: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          enrolled: boolean;
+          staff_id: string;
+        }[];
+      };
       start_inventory: { Args: { _note?: string; _warehouse_id: string }; Returns: Json };
       step_up_consume: { Args: { _action: string; _id: string }; Returns: undefined };
       step_up_create: {
@@ -1674,12 +1724,27 @@ export type Database = {
           id: string;
         }[];
       };
+      step_up_start: {
+        Args: { _action: string; _staff_id: string; _ttl_seconds?: number };
+        Returns: string;
+      };
       step_up_verify: { Args: { _code: string; _id: string; _staff_id: string }; Returns: string };
+      step_up_verify_totp: {
+        Args: { _code: string; _id: string; _staff_id: string };
+        Returns: string;
+      };
       stock_of: { Args: { _product_id: string }; Returns: number };
+      store_provisional_code: { Args: { _enc: string; _staff_id: string }; Returns: undefined };
+      totp_code: { Args: { _secret: string; _step: number }; Returns: string };
+      totp_enroll_begin: { Args: { _staff_id: string }; Returns: string };
+      totp_enroll_confirm: { Args: { _code: string; _staff_id: string }; Returns: string };
+      totp_enrolled: { Args: { _staff_id: string }; Returns: boolean };
+      totp_match: { Args: { _code: string; _last_step: number; _secret: string }; Returns: number };
       update_haccp_settings: {
         Args: { _max_temp: number; _short_days: number; _step_up: string };
         Returns: undefined;
       };
+      verify_login: { Args: { _number: number; _pin: string }; Returns: string };
       verify_pin: { Args: { _pin: string }; Returns: string };
     };
     Enums: {

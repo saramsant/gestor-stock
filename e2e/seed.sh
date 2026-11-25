@@ -7,7 +7,9 @@ DB=$(docker ps --format '{{.Names}}' | grep '^supabase_db_' | head -1)
 # Produtos e fornecedores de demonstração (as bases reais começam sem eles)
 docker exec -i "$DB" psql -U postgres -q -v ON_ERROR_STOP=1 < supabase/tests/helpers/demo-data.psql || exit 1
 docker exec -i "$DB" psql -U postgres -q -v ON_ERROR_STOP=1 <<'SQL'
-UPDATE public.staff SET pin_hash = extensions.crypt('135790', extensions.gen_salt('bf')), must_change_pin = false, phone = '+351912345678' WHERE name = 'Administrador';
+UPDATE public.staff SET pin_hash = extensions.crypt('135790', extensions.gen_salt('bf')), must_change_pin = false WHERE name = 'Administrador';
+-- App autenticadora do Administrador já associada (segredo fixo, ver TOTP_SECRET_HEX em lib.mjs)
+INSERT INTO public.staff_totp (staff_id, secret, confirmed_at) VALUES ('00000000-0000-0000-0000-000000000001', decode('3132333435363738393031323334353637383930', 'hex'), now());
 INSERT INTO public.staff (id, name, pin_hash, must_change_pin) VALUES
  ('00000000-0000-0000-0000-000000000002', 'Ana Auxiliar', extensions.crypt('246802', extensions.gen_salt('bf')), false),
  ('00000000-0000-0000-0000-000000000003', 'Carlos Cozinha', extensions.crypt('369258', extensions.gen_salt('bf')), false);

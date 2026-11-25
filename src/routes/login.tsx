@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
-import { Package } from "lucide-react";
+import { ArrowLeft, Package } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { loginWithPin } from "@/lib/auth.functions";
@@ -14,15 +14,18 @@ export const Route = createFileRoute("/login")({
   head: () => ({
     meta: [
       { title: "Entrar — Gestão de Stocks do Lar" },
-      { name: "description", content: "Introduza o seu PIN para aceder à gestão de stocks do lar." },
+      { name: "description", content: "Introduza o seu número de funcionário e o seu código para aceder à gestão de stocks do lar." },
       { property: "og:title", content: "Entrar — Gestão de Stocks do Lar" },
-      { property: "og:description", content: "Introduza o seu PIN para aceder à gestão de stocks do lar." },
+      { property: "og:description", content: "Introduza o seu número de funcionário e o seu código para aceder à gestão de stocks do lar." },
     ],
   }),
   component: LoginPage,
 });
 
 function LoginPage() {
+  /** Passo 1: número de funcionário; passo 2: código (PIN ou código provisório). */
+  const [number, setNumber] = useState("");
+  const [step, setStep] = useState<"number" | "pin">("number");
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,12 +41,24 @@ function LoginPage() {
     });
   }, [navigate, queryClient]);
 
+  const toPin = useCallback(() => {
+    if (!/^[1-9]\d{0,4}$/.test(number)) return;
+    setError(null);
+    setStep("pin");
+  }, [number]);
+
+  const backToNumber = () => {
+    setPin("");
+    setError(null);
+    setStep("number");
+  };
+
   const submit = useCallback(async () => {
-    if (pin.length !== 6 || busy) return;
+    if (step !== "pin" || pin.length !== 6 || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await login({ data: { pin, deviceId: getDeviceId() } });
+      const result = await login({ data: { number: Number(number), pin, deviceId: getDeviceId() } });
       if (!result.ok) {
         setError(result.error);
         setPin("");
@@ -66,17 +81,29 @@ function LoginPage() {
     } finally {
       setBusy(false);
     }
-  }, [pin, busy, login, navigate, queryClient]);
+  }, [step, number, pin, busy, login, navigate, queryClient]);
+
+  const addDigit = useCallback(
+    (d: string) => {
+      if (step === "number") setNumber((n) => (n.length < 5 && !(n === "" && d === "0") ? n + d : n));
+      else setPin((p) => (p.length < 6 ? p + d : p));
+    },
+    [step],
+  );
+  const backspace = useCallback(() => {
+    if (step === "number") setNumber((n) => n.slice(0, -1));
+    else setPin((p) => p.slice(0, -1));
+  }, [step]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (/^\d$/.test(e.key)) setPin((p) => (p.length < 6 ? p + e.key : p));
-      else if (e.key === "Backspace") setPin((p) => p.slice(0, -1));
-      else if (e.key === "Enter") submit();
+      if (/^\d$/.test(e.key)) addDigit(e.key);
+      else if (e.key === "Backspace") backspace();
+      else if (e.key === "Enter") (step === "number" ? toPin : submit)();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [submit]);
+  }, [addDigit, backspace, step, toPin, submit]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
@@ -86,25 +113,45 @@ function LoginPage() {
             <Package className="size-8" />
           </div>
           <h1 className="text-2xl font-bold">Gestão de Stocks</h1>
-          <p className="mt-1 text-muted-foreground">Introduza o seu PIN para entrar</p>
+          <p className="mt-1 text-muted-foreground">
+            {step === "number" ? "Introduza o seu número de funcionário" : "Introduza o seu código"}
+          </p>
         </div>
 
         <div className="rounded-3xl border bg-card p-6 shadow-sm">
-          <div className="mb-6 min-h-6">
-            <PinDots length={pin.length} />
-          </div>
+          {step === "number" ? (
+            <div className="mb-6 text-center">
+              <p className="text-sm font-semibold text-muted-foreground">N.º de funcionário</p>
+              <p className="mt-1 min-h-10 text-4xl font-bold tracking-widest" aria-label="Número de funcionário" data-testid="employee-number">
+                {number || <span className="text-muted-foreground/40">—</span>}
+              </p>
+            </div>
+          ) : (
+            <div className="mb-6">
+              <button
+                type="button"
+                onClick={backToNumber}
+                className="mb-3 flex items-center gap-1 text-sm font-semibold text-muted-foreground hover:text-foreground"
+              >
+                <ArrowLeft className="size-4" /> Funcionário n.º {number}
+              </button>
+              <div className="min-h-6">
+                <PinDots length={pin.length} />
+              </div>
+            </div>
+          )}
           {error ? (
             <p role="alert" className="mb-4 rounded-xl bg-destructive/10 px-3 py-2 text-center font-semibold text-destructive">
               {error}
             </p>
           ) : null}
           <NumPad
-            onDigit={(d) => setPin((p) => (p.length < 6 ? p + d : p))}
-            onBackspace={() => setPin((p) => p.slice(0, -1))}
-            onSubmit={submit}
+            onDigit={addDigit}
+            onBackspace={backspace}
+            onSubmit={step === "number" ? toPin : submit}
             disabled={busy}
-            canSubmit={pin.length === 6}
-            submitLabel={busy ? "..." : "Entrar"}
+            canSubmit={step === "number" ? number.length > 0 : pin.length === 6}
+            submitLabel={busy ? "..." : step === "number" ? "Seguinte" : "Entrar"}
           />
         </div>
         <p className="mt-6 text-center text-sm text-muted-foreground">
