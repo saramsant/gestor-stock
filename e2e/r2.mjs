@@ -63,7 +63,7 @@ import {
   const { ctx, page } = await newPage();
   sql("delete from login_attempts");
   await login(page, "000001");
-  await page.getByText("PIN incorreto.").waitFor({ timeout: 20000 });
+  await page.getByText("Número de funcionário ou código incorreto.").waitFor({ timeout: 20000 });
   const ip = sql("select ip from login_attempts order by created_at desc limit 1");
   check("3a tentativa errada registada", !!ip, `ip ${ip}`);
   sql(`insert into login_attempts (ip, success) select '${ip}', false from generate_series(1, 5)`);

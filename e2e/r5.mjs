@@ -1,4 +1,4 @@
-// Fase R5 — cabeçalhos de segurança, PIN atual para mudar, telemóvel próprio, registo de atividade,
+// Fase R5 — cabeçalhos de segurança, PIN atual para mudar, app autenticadora, registo de atividade,
 // importação de utentes (xlsx 0.20.3, sem duplicados), utilizador sem perfis.
 import {
   BASE,
@@ -11,7 +11,9 @@ import {
   newPage,
   sql,
   typePinPad,
-  waLog,
+  base32ToHex,
+  nextTotp,
+  totpCode,
 } from "./lib.mjs";
 
 // 1) Cabeçalhos de segurança
@@ -66,43 +68,41 @@ import {
   await p2.ctx.close();
 }
 
-// 3) Responsável sem telemóvel regista-o no pedido de código e continua a ação
+// 3) Responsável sem app autenticadora associa-a no pedido de código e continua a ação
 {
-  sql("update staff set phone = null where name = 'Administrador'");
-  await mock({ clearWa: true });
+  sql("delete from staff_totp where staff_id = '00000000-0000-0000-0000-000000000001'");
   const { ctx, page } = await newPage();
   await login(page, "135790");
   await page.waitForURL(/\/inicio/, { timeout: 20000 });
   await page.goto(`${BASE}/gestao/definicoes`, { waitUntil: "networkidle" });
   await page.getByLabel("Temperatura máxima de transporte — refrigerados (°C)").fill("6");
   await page.getByRole("button", { name: "Guardar limites" }).click();
-  await page.getByText(/Não tem telemóvel registado/).waitFor({ timeout: 20000 });
-  await page.getByLabel("O meu telemóvel").fill("913 000 222");
+  await page.getByText("Associar a app autenticadora").waitFor({ timeout: 20000 });
+  await page.getByLabel("O meu PIN").fill("000000");
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await page.getByText("PIN incorreto.").waitFor({ timeout: 20000 });
+  check("3a associação com PIN errado: recusada", true);
   await page.getByLabel("O meu PIN").fill("135790");
-  await page.getByRole("button", { name: "Enviar código para este número" }).click();
-  await page
-    .getByText(/Código enviado para \+351/)
-    .first()
-    .waitFor({ timeout: 20000 });
-  const sent = (await waLog()).at(-1);
-  check("3a código enviado para o número novo", sent?.to === "351913000222", sent?.to);
-  await page.getByLabel("Código recebido no telemóvel novo").fill(sent.code);
-  await page.getByRole("button", { name: "Confirmar telemóvel" }).click();
-  // O pedido de código da ação continua, agora para o número registado (2.ª mensagem).
-  for (let i = 0; i < 40 && (await waLog()).length < 2; i++) await page.waitForTimeout(500);
-  const second = (await waLog()).at(-1);
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await page.getByAltText("Código QR para a app autenticadora").waitFor({ timeout: 20000 });
+  await page.getByText("Não consegue ler o QR?").click();
+  const secretHex = base32ToHex(await page.getByTestId("totp-secret").innerText());
+  check("3b QR e segredo de 20 bytes mostrados", secretHex.length === 40);
+  const now = Math.floor(Date.now() / 30000);
+  await page.getByLabel("Código da app").fill(totpCode(secretHex, now + 5));
+  await page.getByRole("button", { name: "Associar" }).click();
+  await page.getByText(/Código incorreto/).waitFor({ timeout: 20000 });
+  await page.getByLabel("Código da app").fill(totpCode(secretHex, Math.floor(Date.now() / 30000)));
+  await page.getByRole("button", { name: "Associar" }).click();
+  await page.getByText(/App associada/).waitFor({ timeout: 20000 });
   check(
-    "3b código da ação enviado para o número acabado de registar",
-    second?.to === "351913000222" && second?.code !== sent.code,
+    "3c código fora da janela recusado; código atual associa a app",
+    sql("select count(*) from staff_totp where staff_id = '00000000-0000-0000-0000-000000000001' and confirmed_at is not null") === "1",
   );
-  await page.getByLabel("Código de confirmação").fill(second.code);
+  await page.getByLabel("Código de confirmação").fill(await nextTotp(page, "Administrador", secretHex));
   await page.getByRole("button", { name: "Confirmar", exact: true }).click();
   await page.getByText("Limites HACCP guardados").waitFor({ timeout: 20000 });
-  check(
-    "3c telemóvel gravado e limites alterados",
-    sql("select phone from staff where name='Administrador'") === "+351913000222" &&
-      sql("select refrigerated_max_temp from app_settings") === "6.0",
-  );
+  check("3d a ação continua com o código seguinte da app", sql("select refrigerated_max_temp from app_settings") === "6.0");
 
   // 4) Registo de atividade
   await page.goto(`${BASE}/gestao/atividade`, { waitUntil: "networkidle" });
@@ -113,9 +113,9 @@ import {
     .waitFor({ timeout: 20000 });
   const body = await page.locator("tbody").innerText();
   check(
-    "4a registo mostra entradas, telemóvel próprio e limites HACCP (de → para)",
+    "4a registo mostra entradas, app autenticadora e limites HACCP (de → para)",
     body.includes("Entrada na aplicação") &&
-      body.includes("Telemóvel próprio registado") &&
+      body.includes("App autenticadora associada") &&
       /refrigerados 5(\.0)?→6(\.0)? °C/.test(body),
   );
 

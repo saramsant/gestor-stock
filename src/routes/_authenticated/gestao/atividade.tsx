@@ -21,6 +21,9 @@ const ACTION_LABEL: Record<string, string> = {
   staff_updated: "Funcionário alterado",
   provisional_pins_issued: "Códigos provisórios gerados",
   own_phone_set: "Telemóvel próprio registado",
+  totp_enrolled: "App autenticadora associada",
+  totp_reset: "App autenticadora reposta",
+  provisional_code_viewed: "Código provisório consultado",
   invoice_confirmed: "Fatura confirmada",
   invoice_cancelled: "Fatura anulada",
   inventory_closed: "Inventário fechado",
@@ -88,6 +91,9 @@ function describe(r: Row): string {
         : (d.staff ?? []).map((s) => s.name).join(", ");
     case "own_phone_set":
       return d.phone ?? "";
+    case "totp_reset":
+    case "provisional_code_viewed":
+      return d.name ?? "";
     case "invoice_confirmed":
     case "invoice_cancelled":
       return [

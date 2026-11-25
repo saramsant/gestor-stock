@@ -84,8 +84,7 @@ const money = (n) =>
 
   // 3) Fatura confirmada aparece nos preços; anulada deixa de aparecer
   await mock({
-    clearWa: true,
-    clearLog: true,
+        clearLog: true,
     reply: {
       supplier_name: "Makro Portugal",
       supplier_nif: "500000000",

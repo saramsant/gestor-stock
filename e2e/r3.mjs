@@ -12,12 +12,10 @@ import {
   sql,
   stepUp,
   stock,
-  waLog,
 } from "./lib.mjs";
 
 await mock({
-  clearWa: true,
-  clearLog: true,
+    clearLog: true,
   reply: {
     supplier_name: "Makro Portugal",
     supplier_nif: "500000000",
@@ -88,7 +86,7 @@ let invoiceId;
   await page.goto(`${BASE}/gestao/faturas`, { waitUntil: "networkidle" });
   await page.getByText("FT R3/1").first().click();
   await page.getByText("Detalhe da fatura").waitFor({ timeout: 20000 });
-  const wa0 = (await waLog()).length;
+  const ch0 = Number(sql("select count(*) from step_up_challenges where action = 'cancel_invoice'"));
   dialogs.length = 0;
   await page.getByRole("button", { name: "Anular" }).first().click();
   await stepUp(page);
@@ -110,7 +108,10 @@ let invoiceId;
       `select count(*) from stock_movements where invoice_id = '${invoiceId}' and note like '%stock negativo aceite%'`,
     ) === "1",
   );
-  check("3d só foi pedido um código WhatsApp", (await waLog()).length - wa0 === 1);
+  check(
+    "3d só foi pedida uma confirmação",
+    Number(sql("select count(*) from step_up_challenges where action = 'cancel_invoice'")) - ch0 === 1,
+  );
   await ctx.close();
 }
 {
@@ -169,13 +170,15 @@ let invoiceId;
     .locator("tr", { hasText: "Ana Auxiliar" })
     .getByRole("button", { name: "Editar" })
     .click();
-  await page.getByLabel("Telemóvel (WhatsApp)").fill("912 000 111");
+  await page.getByLabel("Cozinha").click();
   await page.getByRole("button", { name: "Guardar" }).click();
   await stepUp(page);
   await page.getByText("Funcionário atualizado").waitFor({ timeout: 20000 });
   check(
-    "5a telemóvel da auxiliar gravado (E.164)",
-    sql("select phone from staff where name='Ana Auxiliar'") === "+351912000111",
+    "5a perfil acrescentado à auxiliar (com código da app autenticadora)",
+    sql(
+      "select string_agg(r.role::text, ',' order by r.role) from user_roles r join staff s on s.id=r.staff_id where s.name='Ana Auxiliar'",
+    ) === "auxiliar,cozinha",
   );
   await page.goto(`${BASE}/gestao/fornecedores`, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Novo fornecedor" }).click();

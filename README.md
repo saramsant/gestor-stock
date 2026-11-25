@@ -14,8 +14,8 @@ Não depende do Lovable.
 
 A base de dados nasce **sem produtos nem fornecedores** (só armazéns, categorias, zonas, equipamentos de frio e tarefas de limpeza genéricos, editáveis na Gestão). Depois da instalação:
 
-1. `bun run admin:pin` (ver «Instalação», passo 1.4) — PIN provisório e telemóvel do Administrador.
-2. O Administrador entra, escolhe o PIN e, em **Gestão → Funcionários**, cria as pessoas (cada uma recebe um código provisório para imprimir e entregar).
+1. `bun run admin:pin` (ver «Instalação», passo 1.4) — PIN provisório do Administrador (funcionário n.º 1).
+2. O Administrador entra (número 1 + PIN), escolhe o PIN e, em **Gestão → Funcionários**, cria as pessoas. Cada uma recebe um **número de funcionário** e um **código provisório** para imprimir e entregar; enquanto não for usado, o código pode ser visto de novo com **Mostrar** (pede o PIN de quem consulta). Os PINs pessoais nunca podem ser vistos.
 3. Em **Gestão**: ajustar categorias, zonas, equipamentos e tarefas; criar os **produtos** (ou deixá-los nascer das primeiras faturas) e os **fornecedores** (criados automaticamente ao confirmar faturas).
 4. Registar o stock inicial com **Entrada de stock** (ou com as primeiras faturas) e, se for preciso, acertar com um **Inventário**.
 5. No fim de cada mês, **Gestão → Contabilidade** exporta as faturas e os consumos para o gabinete de contabilidade.
@@ -31,8 +31,6 @@ Ver [.env.example](.env.example).
 | `SUPABASE_SERVICE_ROLE_KEY` | segredo na Cloudflare | Login por PIN e tarefas de administração. **Nunca no browser nem no git.** |
 | `ANTHROPIC_API_KEY` | segredo na Cloudflare | Leitura das faturas pelo Claude (conta da empresa) |
 | `INVOICE_AI_MODEL` | segredo/variável na Cloudflare (opcional) | Modelo do Claude; por omissão `claude-opus-5-5` |
-| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | segredo na Cloudflare | Envio dos códigos de confirmação por WhatsApp |
-| `WHATSAPP_TEMPLATE`, `WHATSAPP_TEMPLATE_LANG` | variável na Cloudflare (opcional) | Modelo de mensagem aprovado; por omissão `codigo_verificacao` / `pt_PT` |
 
 ## Instalação em produção (uma vez)
 
@@ -51,10 +49,10 @@ Ver [.env.example](.env.example).
 4. Definir um PIN para o Administrador (a base nasce com o PIN 1234):
 
    ```sh
-   SUPABASE_URL=https://<projeto>.supabase.co SUPABASE_SERVICE_ROLE_KEY=sb_secret_... ADMIN_PHONE=912345678 bun run admin:pin
+   bun run admin:pin          # lê SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY do .env
    ```
 
-   Guardar o PIN mostrado. No primeiro acesso a app pede um PIN novo. O `ADMIN_PHONE` (telemóvel com WhatsApp) é necessário para o Administrador receber os códigos de confirmação; os restantes responsáveis têm o telemóvel na ficha em Funcionários.
+   Guardar o PIN mostrado. No primeiro acesso a app pede um PIN novo. O comando também repõe a app autenticadora do Administrador (serve para recuperar o acesso se o telemóvel se perder).
 
 ### 2. Cloudflare
 
@@ -75,8 +73,6 @@ Ver [.env.example](.env.example).
    bunx wrangler secret put SUPABASE_PUBLISHABLE_KEY --name gestao-stocks
    bunx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --name gestao-stocks
    bunx wrangler secret put ANTHROPIC_API_KEY --name gestao-stocks
-   bunx wrangler secret put WHATSAPP_TOKEN --name gestao-stocks
-   bunx wrangler secret put WHATSAPP_PHONE_NUMBER_ID --name gestao-stocks
    ```
 
 4. A app fica em `https://gestao-stocks.<conta>.workers.dev`. Para um domínio próprio: Workers → gestao-stocks → Settings → Domains & Routes.
@@ -85,16 +81,13 @@ Ver [.env.example](.env.example).
 
 Na consola da conta da empresa em [platform.claude.com](https://platform.claude.com), criar uma chave de API (de preferência num *workspace* só para esta app, com limite de gastos) e guardá-la com `wrangler secret put ANTHROPIC_API_KEY`. Pela API, a Anthropic não usa os documentos enviados para treinar modelos.
 
-### 4. WhatsApp (códigos de confirmação)
+### 4. App autenticadora (códigos de confirmação)
 
-Anular faturas, fechar inventários, gerir funcionários e alterar os limites HACCP pedem um código de 6 dígitos enviado por WhatsApp ao responsável (válido 3 minutos).
+Anular faturas, fechar inventários, gerir funcionários e alterar os limites HACCP pedem o código de 6 dígitos de uma app autenticadora no telemóvel do responsável (**Google Authenticator**, Microsoft Authenticator ou outra compatível com TOTP). Não há nada a configurar no servidor nem custos por mensagem.
 
-1. Em [business.facebook.com](https://business.facebook.com) criar (ou usar) a conta Meta Business do lar e, em [developers.facebook.com](https://developers.facebook.com), uma app do tipo *Business* com o produto **WhatsApp**.
-2. Registar um número de telefone para envio (não pode estar a ser usado na app WhatsApp normal).
-3. Criar um modelo de mensagem da categoria **Autenticação**, idioma Português (Portugal), com o botão «Copiar código», chamado `codigo_verificacao` (ou outro nome, definido em `WHATSAPP_TEMPLATE`), e esperar pela aprovação.
-4. Criar um utilizador de sistema com token permanente (permissões `whatsapp_business_messaging`) e guardar o token e o *Phone number ID* como segredos (passo 2.3).
-
-As mensagens de autenticação são cobradas pela Meta por mensagem (ver a tabela de preços do WhatsApp Business para Portugal).
+- **Associar:** na primeira ação que pedir confirmação, a app mostra um código QR (depois de pedir o PIN). Na app autenticadora: **+** → **Ler código QR** → escrever o código que aparece. Só é preciso uma vez.
+- **Telemóvel perdido ou trocado:** outro responsável usa **Gestão → Funcionários → Repor app autenticadora**; a pessoa associa a app de novo na ação seguinte. Para o Administrador sem acesso a nenhum outro responsável: `bun run admin:pin` (também repõe a app).
+- **Hora certa:** os códigos dependem da hora do telemóvel; com a hora automática ligada funcionam sempre.
 
 ## Atualizar
 
@@ -144,7 +137,7 @@ Os testes marcados com `todo()` descrevem correções ainda por fazer ([docs/PLA
 
 ## Testes E2E (browser)
 
-Percorrem a aplicação num browser (Playwright) contra o **Supabase local** e um **simulador** do WhatsApp e do Claude (`e2e/mock-server.mjs`, porta 5398). Nunca usam o `.env` (que aponta para o Supabase remoto): as variáveis vêm de `npx supabase@2 status`, e os scripts recusam correr se a API não for local.
+Percorrem a aplicação num browser (Playwright) contra o **Supabase local** e um **simulador** do Claude (`e2e/mock-server.mjs`, porta 5398); os códigos da app autenticadora são calculados pelos próprios testes. Nunca usam o `.env` (que aponta para o Supabase remoto): as variáveis vêm de `npx supabase@2 status`, e os scripts recusam correr se a API não for local.
 
 ```sh
 npx supabase@2 start                     # se ainda não estiver a correr

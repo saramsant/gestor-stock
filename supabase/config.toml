@@ -1,7 +1,9 @@
 project_id = "gestao-stocks"
 
-# Só para o Supabase local. Em produção, as mesmas definições fazem-se no painel do
-# Supabase (Authentication → Sessions / JWT): ver README, «Sessões».
+# Supabase local e, com `npx supabase@2 config push`, também o projeto remoto
+# (em alternativa ao painel: Authentication → Sessions / Sign In). Ver README, «Sessões».
 [auth]
 # Duração do token de acesso: 10 minutos (M16). Sem atividade, a sessão expira no servidor.
 jwt_expiry = 600
+# Sem registo público: as contas são criadas pelo servidor (login por PIN).
+enable_signup = false

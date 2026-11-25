@@ -70,7 +70,8 @@ function createPublishableClient() {
 }
 
 export const loginWithPin = createServerFn({ method: "POST" })
-  .inputValidator((input: { pin: string; deviceId?: string | null }) => ({
+  .inputValidator((input: { number: number; pin: string; deviceId?: string | null }) => ({
+    number: z.coerce.number().int().min(1, "Número de funcionário inválido").max(99999).parse(input.number),
     pin: loginPinSchema.parse(input.pin),
     deviceId: z.string().trim().max(64).nullable().optional().parse(input.deviceId) || null,
   }))
@@ -119,17 +120,18 @@ export const loginWithPin = createServerFn({ method: "POST" })
     const delay = loginDelayMs(ipNow - 1);
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
 
-    const { data: staffId, error: verifyError } = await supabaseAdmin.rpc("verify_pin", {
+    const { data: staffId, error: verifyError } = await supabaseAdmin.rpc("verify_login", {
+      _number: data.number,
       _pin: data.pin,
     });
 
     if (verifyError) {
-      console.error("verify_pin failed", verifyError);
+      console.error("verify_login failed", verifyError);
       return { ok: false as const, error: "Não foi possível validar o PIN. Tente novamente." };
     }
 
     if (!staffId) {
-      return { ok: false as const, error: "PIN incorreto." };
+      return { ok: false as const, error: "Número de funcionário ou código incorreto." };
     }
 
     const { data: staff, error: staffError } = await supabaseAdmin

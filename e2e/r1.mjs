@@ -7,9 +7,7 @@ async function readCodes(page) {
   await dialog.getByText(/Mostrado só agora/).waitFor({ timeout: 20000 });
   const out = {};
   for (const li of await dialog.locator("li").all()) {
-    out[(await li.locator("span.block.truncate").innerText()).trim()] = (
-      await li.locator("span.font-mono").innerText()
-    ).trim();
+    out[(await li.getAttribute("data-name")) ?? ""] = (await li.getAttribute("data-code")) ?? "";
   }
   return out;
 }
@@ -53,8 +51,8 @@ let codes = {};
 }
 {
   const { ctx, page } = await newPage();
-  await login(page, "246802");
-  await page.getByText("PIN incorreto.").waitFor({ timeout: 20000 });
+  await login(page, "246802", 2);
+  await page.getByText("Número de funcionário ou código incorreto.").waitFor({ timeout: 20000 });
   check("2a PIN antigo da auxiliar recusado", true);
   await login(page, codes["Ana Auxiliar"]);
   await page.waitForURL(/alterar-pin/, { timeout: 20000 });

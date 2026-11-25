@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Loader2, MessageCircle, ShieldCheck } from "lucide-react";
+import { KeyRound, Loader2, ShieldCheck, Smartphone } from "lucide-react";
+import QRCode from "qrcode";
 import {
   Dialog,
   DialogContent,
@@ -11,12 +12,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  confirmOwnPhone,
+  beginTotpEnrollment,
+  confirmTotpEnrollment,
   requestStepUp,
-  startOwnPhone,
   verifyStepUp,
   type StepUpAction,
 } from "@/lib/stepup.functions";
+import { formatSecret } from "@/lib/totp";
 
 const ACTION_LABEL: Record<StepUpAction, string> = {
   cancel_invoice: "anular a fatura",
@@ -25,12 +27,10 @@ const ACTION_LABEL: Record<StepUpAction, string> = {
   haccp_settings: "alterar os limites HACCP",
 };
 
-const RESEND_AFTER_SECONDS = 30;
-
 type Pending = { n: number; action: StepUpAction; resolve: (id: string | null) => void };
 
 /**
- * Confirmação por código enviado por WhatsApp, antes de uma ação sensível.
+ * Confirmação com o código da app autenticadora (Google Authenticator), antes de uma ação sensível.
  *
  *   const { confirmWithCode, stepUpDialog } = useStepUp();
  *   const stepUpId = await confirmWithCode("cancel_invoice");  // null = cancelado
@@ -59,6 +59,33 @@ export function useStepUp() {
   return { confirmWithCode, stepUpDialog };
 }
 
+function CodeInput({
+  value,
+  onChange,
+  label,
+  disabled,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    <Input
+      value={value}
+      onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 6))}
+      inputMode="numeric"
+      autoComplete="one-time-code"
+      maxLength={6}
+      placeholder="000000"
+      aria-label={label}
+      className="h-14 text-center text-3xl tracking-[0.4em]"
+      disabled={disabled}
+      autoFocus
+    />
+  );
+}
+
 function StepUpDialog({
   action,
   onDone,
@@ -68,33 +95,30 @@ function StepUpDialog({
 }) {
   const request = useServerFn(requestStepUp);
   const verify = useServerFn(verifyStepUp);
-  const [challenge, setChallenge] = useState<{
-    id: string;
-    sentTo: string;
-    expiresAt: number;
-    sentAt: number;
-  } | null>(null);
+  const [challenge, setChallenge] = useState<{ id: string; expiresAt: number } | null>(null);
+  const [needsEnrollment, setNeedsEnrollment] = useState(false);
+  const [justEnrolled, setJustEnrolled] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
   const started = useRef(false);
 
-  const send = useCallback(async () => {
+  const open = useCallback(async () => {
     setBusy(true);
     setError(null);
     setCode("");
     try {
       const r = await request({ data: { action } });
-      const t = Date.now();
-      setChallenge({
-        id: r.challengeId,
-        sentTo: r.sentTo,
-        expiresAt: t + r.expiresInSeconds * 1000,
-        sentAt: t,
-      });
+      if (r.needsEnrollment) {
+        setNeedsEnrollment(true);
+        setChallenge(null);
+      } else {
+        setNeedsEnrollment(false);
+        setChallenge({ id: r.challengeId, expiresAt: Date.now() + r.expiresInSeconds * 1000 });
+      }
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : "Não foi possível enviar o código");
+      setError(e instanceof Error && e.message ? e.message : "Não foi possível pedir a confirmação");
     } finally {
       setBusy(false);
     }
@@ -103,16 +127,15 @@ function StepUpDialog({
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    void send();
-  }, [send]);
+    void open();
+  }, [open]);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
 
-  const remaining = challenge ? Math.max(0, Math.ceil((challenge.expiresAt - now) / 1000)) : 0;
-  const canResend = !busy && (!challenge || now - challenge.sentAt >= RESEND_AFTER_SECONDS * 1000);
+  const expired = challenge ? now >= challenge.expiresAt : false;
 
   const submit = async () => {
     if (!challenge || !/^\d{6}$/.test(code)) return;
@@ -134,121 +157,117 @@ function StepUpDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onDone(null)}>
-      <DialogContent className="max-w-sm">
+      <DialogContent className="max-h-[95dvh] max-w-sm overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ShieldCheck className="size-5 text-primary" /> Confirmar com código
           </DialogTitle>
           <DialogDescription>
-            Para {ACTION_LABEL[action]} é preciso o código enviado para o seu WhatsApp.
+            Para {ACTION_LABEL[action]} é preciso o código de 6 dígitos da app autenticadora
+            (Google Authenticator).
           </DialogDescription>
         </DialogHeader>
 
-        {!challenge && error && /Não tem telemóvel registado/.test(error) ? (
-          <OwnPhoneForm
+        {needsEnrollment ? (
+          <TotpEnrollForm
             onDone={() => {
-              setError(null);
-              void send();
+              setJustEnrolled(true);
+              void open();
             }}
           />
         ) : null}
 
-        {challenge ? (
-          <p className="flex items-center gap-2 rounded-xl bg-secondary/60 p-3 text-sm">
-            <MessageCircle className="size-4 shrink-0 text-success" />
-            Código enviado para <strong>{challenge.sentTo}</strong>.
-            {remaining > 0
-              ? ` Válido ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}.`
-              : " Expirou."}
-          </p>
-        ) : busy ? (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" /> A enviar o código…
-          </p>
-        ) : null}
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit();
-          }}
-          className="space-y-3"
-        >
-          <Input
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            placeholder="000000"
-            aria-label="Código de confirmação"
-            className="h-14 text-center text-3xl tracking-[0.4em]"
-            disabled={!challenge || remaining === 0}
-            autoFocus
-          />
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
-          <Button
-            type="submit"
-            className="h-12 w-full"
-            disabled={busy || !challenge || remaining === 0 || code.length !== 6}
+        {!needsEnrollment ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+            className="space-y-3"
           >
-            {busy && challenge ? <Loader2 className="size-4 animate-spin" /> : null} Confirmar
-          </Button>
-          <div className="flex justify-between gap-2">
-            <Button type="button" variant="ghost" onClick={() => onDone(null)}>
-              Cancelar
-            </Button>
+            {justEnrolled ? (
+              <p className="rounded-xl bg-secondary/60 p-3 text-sm">
+                App associada. Espere que a app mostre um <strong>código novo</strong> e escreva-o
+                aqui.
+              </p>
+            ) : (
+              <p className="flex items-center gap-2 rounded-xl bg-secondary/60 p-3 text-sm">
+                <Smartphone className="size-4 shrink-0 text-primary" />
+                Abra a app e escreva o código de «Gestão de Stocks».
+              </p>
+            )}
+            <CodeInput
+              value={code}
+              onChange={setCode}
+              label="Código de confirmação"
+              disabled={!challenge || expired}
+            />
+            {expired ? (
+              <p className="text-sm text-muted-foreground">O pedido expirou.</p>
+            ) : null}
+            {error ? <p className="text-sm text-destructive">{error}</p> : null}
             <Button
-              type="button"
-              variant="outline"
-              onClick={() => void send()}
-              disabled={!canResend}
+              type="submit"
+              className="h-12 w-full"
+              disabled={busy || !challenge || expired || code.length !== 6}
             >
-              Enviar novo código
+              {busy ? <Loader2 className="size-4 animate-spin" /> : null} Confirmar
             </Button>
-          </div>
-        </form>
+            <div className="flex justify-between gap-2">
+              <Button type="button" variant="ghost" onClick={() => onDone(null)}>
+                Cancelar
+              </Button>
+              {expired || (!challenge && error) ? (
+                <Button type="button" variant="outline" onClick={() => void open()} disabled={busy}>
+                  Tentar novamente
+                </Button>
+              ) : null}
+            </div>
+          </form>
+        ) : null}
       </DialogContent>
     </Dialog>
   );
 }
 
 /**
- * Registo do próprio telemóvel (M15): número + PIN → código enviado para esse número → confirmado.
- * Usado quando um responsável sem telemóvel precisa de confirmar uma ação.
+ * Associação da app autenticadora: PIN → QR (ou segredo para escrever) → primeiro código.
+ * Aparece quando um responsável ainda sem app precisa de confirmar uma ação.
  */
-function OwnPhoneForm({ onDone }: { onDone: () => void }) {
-  const start = useServerFn(startOwnPhone);
-  const confirm = useServerFn(confirmOwnPhone);
-  const [phone, setPhone] = useState("");
+function TotpEnrollForm({ onDone }: { onDone: () => void }) {
+  const begin = useServerFn(beginTotpEnrollment);
+  const confirm = useServerFn(confirmTotpEnrollment);
   const [pin, setPin] = useState("");
   const [code, setCode] = useState("");
-  const [pending, setPending] = useState<{ id: string; sentTo: string } | null>(null);
+  const [setup, setSetup] = useState<{ secret: string; qr: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const sendCode = async () => {
+  const start = async () => {
     setBusy(true);
     setError(null);
     try {
-      const r = await start({ data: { phone, pin } });
-      setPending({ id: r.challengeId, sentTo: r.sentTo });
+      const r = await begin({ data: { pin } });
+      const qr = await QRCode.toDataURL(r.uri, { margin: 1, width: 220 });
+      setSetup({ secret: r.secret, qr });
       setPin("");
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : "Não foi possível enviar o código");
+      setError(e instanceof Error && e.message ? e.message : "Não foi possível começar a associação");
     } finally {
       setBusy(false);
     }
   };
 
-  const confirmCode = async () => {
-    if (!pending) return;
+  const finish = async () => {
     setBusy(true);
     setError(null);
     try {
-      const r = await confirm({ data: { challengeId: pending.id, code } });
+      const r = await confirm({ data: { code } });
       if (r.ok) onDone();
-      else setError(r.error);
+      else {
+        setError(r.error);
+        setCode("");
+      }
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : "Não foi possível confirmar o código");
     } finally {
@@ -257,17 +276,16 @@ function OwnPhoneForm({ onDone }: { onDone: () => void }) {
   };
 
   return (
-    <div className="space-y-3 rounded-xl border p-3" data-testid="own-phone">
-      <p className="text-sm font-semibold">Registar o meu telemóvel (WhatsApp)</p>
-      {!pending ? (
+    <div className="space-y-3 rounded-xl border p-3" data-testid="totp-enroll">
+      <p className="flex items-center gap-2 text-sm font-semibold">
+        <KeyRound className="size-4 text-primary" /> Associar a app autenticadora
+      </p>
+      {!setup ? (
         <>
-          <Input
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            inputMode="numeric"
-            placeholder="912 345 678"
-            aria-label="O meu telemóvel"
-          />
+          <p className="text-sm text-muted-foreground">
+            Só é preciso uma vez. Instale o <strong>Google Authenticator</strong> no seu telemóvel
+            e confirme com o seu PIN.
+          </p>
           <Input
             value={pin}
             onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
@@ -279,31 +297,44 @@ function OwnPhoneForm({ onDone }: { onDone: () => void }) {
           <Button
             type="button"
             className="h-11 w-full"
-            onClick={sendCode}
-            disabled={busy || !phone.trim() || pin.length !== 6}
+            onClick={start}
+            disabled={busy || pin.length !== 6}
           >
-            Enviar código para este número
+            {busy ? <Loader2 className="size-4 animate-spin" /> : null} Continuar
           </Button>
         </>
       ) : (
         <>
-          <p className="text-sm">
-            Código enviado para <strong>{pending.sentTo}</strong>.
-          </p>
-          <Input
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-            inputMode="numeric"
-            placeholder="000000"
-            aria-label="Código recebido no telemóvel novo"
+          <ol className="list-decimal space-y-1 pl-5 text-sm">
+            <li>
+              Na app, toque em <strong>+</strong> e em <strong>Ler código QR</strong>.
+            </li>
+            <li>Aponte a câmara para este código.</li>
+            <li>Escreva aqui o código de 6 dígitos que aparece.</li>
+          </ol>
+          <img
+            src={setup.qr}
+            alt="Código QR para a app autenticadora"
+            className="mx-auto size-[220px] rounded-lg bg-white"
           />
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer">Não consegue ler o QR?</summary>
+            <p className="mt-1">
+              Na app escolha <strong>Introduzir chave de configuração</strong>, com o nome
+              «Gestão de Stocks», e escreva:
+            </p>
+            <p className="mt-1 select-all break-all font-mono text-sm text-foreground" data-testid="totp-secret">
+              {formatSecret(setup.secret)}
+            </p>
+          </details>
+          <CodeInput value={code} onChange={setCode} label="Código da app" />
           <Button
             type="button"
             className="h-11 w-full"
-            onClick={confirmCode}
+            onClick={finish}
             disabled={busy || code.length !== 6}
           >
-            Confirmar telemóvel
+            {busy ? <Loader2 className="size-4 animate-spin" /> : null} Associar
           </Button>
         </>
       )}

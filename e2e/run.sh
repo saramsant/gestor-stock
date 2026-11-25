@@ -15,7 +15,7 @@ if ! curl -s -m 2 -o /dev/null http://localhost:5310/login; then
   sh dev.sh >"$LOG/dev.log" 2>&1 & STARTED="$STARTED $!"
   curl -s -o /dev/null --retry 60 --retry-delay 2 --retry-connrefused http://localhost:5310/login || { echo "servidor não arrancou (ver $LOG/dev.log)"; exit 1; }
 fi
-TESTS=${1:-"r1 r2 r3 r4 r5 r6"}
+TESTS=${1:-"r1 r2 r3 r4 r5 r6 r7"}
 FAIL=0
 for t in $TESTS; do
   echo "=== $t"

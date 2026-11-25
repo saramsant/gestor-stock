@@ -6,12 +6,11 @@
  * Administrador com o PIN 1234, e num endereço público quem entrasse primeiro
  * ficaria com a conta. Também serve para recuperar o acesso se o PIN se perder.
  *
- * Opcional: ADMIN_PHONE=912345678 regista o telemóvel (WhatsApp) do Administrador,
- * necessário para receber os códigos de confirmação das ações sensíveis.
+ * Também repõe a app autenticadora (Google Authenticator) do Administrador: na
+ * primeira ação que pedir confirmação, associa-a de novo com o PIN e o QR.
  *
- * Uso:
- *   SUPABASE_URL=https://<projeto>.supabase.co SUPABASE_SERVICE_ROLE_KEY=<chave secreta> \
- *     [ADMIN_PHONE=912345678] node scripts/definir-pin-administrador.mjs
+ * Uso (lê SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY do .env, se existir):
+ *   bun run admin:pin
  */
 import { randomInt } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
@@ -23,27 +22,22 @@ if (!url || !key) {
   process.exit(1);
 }
 
-let phone = null;
-if (process.env.ADMIN_PHONE) {
-  let v = process.env.ADMIN_PHONE.replace(/[\s().-]/g, "");
-  if (v.startsWith("00")) v = "+" + v.slice(2);
-  if (/^9\d{8}$/.test(v)) v = "+351" + v;
-  if (!/^\+[1-9]\d{7,14}$/.test(v)) {
-    console.error("ADMIN_PHONE inválido (ex.: 912345678 ou +351912345678).");
-    process.exit(1);
-  }
-  phone = v;
-}
-
 const supabase = createClient(url, key, { auth: { persistSession: false } });
 
 const { data: admin, error } = await supabase
   .from("staff")
-  .select("id, name")
+  .select("id, name, employee_number")
   .eq("id", "00000000-0000-0000-0000-000000000001")
   .maybeSingle();
 if (error || !admin) {
   console.error("Administrador não encontrado:", error?.message ?? "sem registo");
+  process.exit(1);
+}
+
+const { error: totpError } = await supabase.from("staff_totp").delete().eq("staff_id", admin.id);
+if (totpError) {
+  console.error("Erro ao repor a app autenticadora:", totpError.message);
+  console.error("(As migrações estão aplicadas? npx supabase@2 db push) O PIN não foi alterado.");
   process.exit(1);
 }
 
@@ -70,13 +64,15 @@ if (hashError || !hash) {
 
 const { error: updError } = await supabase
   .from("staff")
-  .update({ pin_hash: hash, must_change_pin: true, active: true, ...(phone ? { phone } : {}) })
+  .update({ pin_hash: hash, must_change_pin: true, active: true })
   .eq("id", admin.id);
 if (updError) {
   console.error("Erro ao gravar o PIN:", updError.message);
   process.exit(1);
 }
 
-console.log(`PIN temporário do ${admin.name}: ${pin}`);
-if (phone) console.log(`Telemóvel (WhatsApp) registado: ${phone}`);
+console.log(`Projeto: ${url}`);
+console.log(`N.º de funcionário do ${admin.name}: ${admin.employee_number}`);
+console.log(`PIN temporário: ${pin}`);
 console.log("No primeiro acesso a app pede um PIN novo. Não partilhe este PIN.");
+console.log("A app autenticadora associa-se na primeira ação que pedir confirmação (Google Authenticator).");
